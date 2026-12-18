@@ -10,6 +10,7 @@
 #   (sem argumento)  detecta os agentes e (re)integra ai-memory e RTK. É o mesmo
 #                    caminho usado pelo install.sh e pelos hooks (idempotente).
 #   --restart        antes, reinicia o serviço do ai-memory (binário novo)
+#   --no-rtk         não reaplica o RTK (usado quando só o ai-memory mudou)
 #   --schedule       PostTransaction do pacman: lê os pacotes do stdin e agenda
 #                    o refresh para daqui a alguns segundos
 #   --backup         PreTransaction do pacman: backup do ai-memory antes de
@@ -19,8 +20,11 @@
 # são comandos nativos (`rtk hook claude`, `ai-memory hook --event ...`) que
 # chamam o binário instalado; atualizar o binário já basta. O refresh só importa
 # quando (a) o ai-memory é atualizado (reiniciar o serviço e re-staging dos
-# scripts/plugins), (b) um agente novo é instalado ou (c) o OpenCode muda de
-# versão (o ai-memory escolhe o plugin V1/V2 na hora do setup).
+# scripts/plugins), (b) um agente novo (ou o próprio RTK) é instalado ou (c) o
+# OpenCode muda de versão (o ai-memory escolhe o plugin V1/V2 na hora do setup).
+# O Zed só recebe o MCP do ai-memory (`install-mcp --client zed`): ele não tem
+# hooks de captura. Quando só o ai-memory é atualizado, o RTK não é tocado.
+# Os gatilhos do pacman ficam em ai-agents-refresh.hook.
 # ==============================================================================
 
 set -uo pipefail
@@ -33,9 +37,10 @@ AI_MEMORY_URL="${AI_MEMORY_URL:-http://127.0.0.1:49374}"
 BACKUP_KEEP=5
 MODE="run"
 RESTART=false
+DO_RTK=true
 
 usage() {
-  echo "uso: ai-agents-refresh [--restart] | --schedule | --backup" >&2
+  echo "uso: ai-agents-refresh [--restart] [--no-rtk] | --schedule | --backup" >&2
 }
 
 while [[ $# -gt 0 ]]; do
@@ -43,6 +48,7 @@ while [[ $# -gt 0 ]]; do
     --schedule) MODE="schedule" ;;
     --backup) MODE="backup" ;;
     --restart) RESTART=true ;;
+    --no-rtk) DO_RTK=false ;;
     -h | --help)
       usage
       exit 0
@@ -144,18 +150,32 @@ fi
 # ------------------------------------------------------------------------------
 if [[ "$MODE" == "schedule" ]]; then
   # O pacman entrega os nomes dos pacotes da transação no stdin (NeedsTargets).
-  # Só reinicia o serviço se o próprio ai-memory foi instalado/atualizado.
+  # Reinicia o serviço se o próprio ai-memory foi instalado/atualizado e só
+  # reaplica o RTK quando algo além do ai-memory disparou o hook.
+  seen=false only_ai_memory=true
   while IFS= read -r target; do
     case "$target" in
-      ai-memory | ai-memory-bin) RESTART=true ;;
+      "") ;;
+      ai-memory | ai-memory-bin)
+        RESTART=true
+        seen=true
+        ;;
+      *)
+        only_ai_memory=false
+        seen=true
+        ;;
     esac
   done
+  if [[ "$seen" == "true" && "$only_ai_memory" == "true" ]]; then
+    DO_RTK=false
+  fi
 
   delay="${AI_AGENTS_REFRESH_DELAY:-45}"
   [[ "$delay" =~ ^[0-9]+$ ]] || delay=45
   unit="ai-agents-refresh-$(date +%s%N)"
   args=()
   [[ "$RESTART" == "true" ]] && args+=(--restart)
+  [[ "$DO_RTK" == "false" ]] && args+=(--no-rtk)
 
   # Durante a transação o user manager pode estar recarregando; agendar para
   # depois evita que o self-check do `ai-memory setup` pegue o serviço fora do ar.
@@ -179,7 +199,7 @@ exec 9>"$LOCK_FILE"
 flock -n 9 || exit 0
 
 FAILED=()
-log "=== refresh iniciado (restart=$RESTART) ==="
+log "=== refresh iniciado (restart=$RESTART, rtk=$DO_RTK) ==="
 
 wait_for_ai_memory() {
   local attempt
@@ -194,7 +214,7 @@ wait_for_ai_memory() {
 
 # Agentes instalados (mesma detecção para ai-memory e RTK)
 HAS_CLAUDE=false HAS_CODEX=false HAS_CURSOR=false HAS_COPILOT=false
-HAS_OPENCODE=false HAS_GEMINI=false HAS_AGY=false
+HAS_OPENCODE=false HAS_GEMINI=false HAS_AGY=false HAS_ZED=false
 if user_has claude || [[ -d "$TARGET_HOME/.claude" ]]; then HAS_CLAUDE=true; fi
 if user_has codex; then HAS_CODEX=true; fi
 if user_has cursor-agent || [[ -d "$TARGET_HOME/.cursor" ]]; then HAS_CURSOR=true; fi
@@ -202,6 +222,8 @@ if user_has copilot; then HAS_COPILOT=true; fi
 if user_has opencode; then HAS_OPENCODE=true; fi
 if user_has gemini; then HAS_GEMINI=true; fi
 if user_has agy || [[ -d "$TARGET_HOME/.gemini/antigravity-cli" ]]; then HAS_AGY=true; fi
+# No Arch o binário do Zed é `zeditor` (`zed` é o daemon de eventos do ZFS)
+if user_has zeditor || [[ -d "$TARGET_HOME/.config/zed" ]]; then HAS_ZED=true; fi
 
 # --- ai-memory ----------------------------------------------------------------
 if user_has ai-memory; then
@@ -234,6 +256,17 @@ if user_has ai-memory; then
     log "ai-memory: setup FALHOU (veja $LOG_FILE)"
     FAILED+=(ai-memory)
   fi
+
+  # Zed: só MCP (sem hooks de captura). Se o settings.json vier dos dotfiles via
+  # stow, o install-mcp escreve através do symlink.
+  if [[ "$HAS_ZED" == "true" ]]; then
+    if run_as_user ai-memory install-mcp --client zed --apply >>"$LOG_FILE" 2>&1; then
+      log "ai-memory: zed (MCP) ok"
+    else
+      log "ai-memory: zed (MCP) FALHOU (veja $LOG_FILE)"
+      FAILED+=(ai-memory-zed)
+    fi
+  fi
 else
   log "ai-memory não encontrado; ignorando"
 fi
@@ -250,7 +283,9 @@ rtk_init() {
   fi
 }
 
-if user_has rtk; then
+if [[ "$DO_RTK" != "true" ]]; then
+  log "rtk: nada a reaplicar neste refresh (--no-rtk)"
+elif user_has rtk; then
   [[ "$HAS_CLAUDE" == "true" ]] && rtk_init claude --auto-patch --no-trust-filters
   # Obs.: --opencode também (re)escreve os arquivos do Claude Code (RTK.md, settings.json)
   [[ "$HAS_OPENCODE" == "true" ]] && rtk_init opencode --opencode --auto-patch --no-trust-filters

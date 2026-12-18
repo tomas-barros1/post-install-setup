@@ -1,5 +1,8 @@
-# Agente instalado pela primeira vez: integra ai-memory + RTK a ele.
-# (Upgrades de agentes NÃO precisam de refresh: os hooks são comandos nativos.)
+# Agente, RTK ou Zed instalado pela primeira vez: integra ai-memory + RTK a ele
+# (no Zed, só o MCP do ai-memory).
+# Upgrades de agentes e do RTK NÃO precisam de refresh: os hooks gravados nos
+# agentes são comandos nativos (`rtk hook ...`, `ai-memory hook ...`) que chamam
+# o binário instalado, então atualizar o binário já basta.
 [Trigger]
 Operation = Install
 Type = Package
@@ -10,17 +13,23 @@ Target = antigravity-cli
 Target = agy
 Target = claude-code
 Target = gemini-cli
+Target = zed
+Target = rtk-bin
+Target = rtk
 
-# ai-memory/RTK instalados ou atualizados; OpenCode (o plugin V1/V2 é escolhido
-# no setup, então uma mudança de versão pede re-setup).
+# ai-memory instalado ou atualizado: o binário novo exige restart do serviço
+# (as migrações do banco rodam no start). A doc do pacote AUR manda refazer o
+# `install-hooks --apply` após upgrades do pacote (docs/install.md, seção AUR),
+# e os plugins gerados (OpenCode/OMP/Pi/OpenClaw) também pedem refresh.
+# Se só o ai-memory estiver na transação, o RTK não é reaplicado (--no-rtk).
+# OpenCode também: o plugin V1/V2 é escolhido no setup, então uma mudança de
+# versão pede re-setup (e o plugin do RTK exige OpenCode recente).
 [Trigger]
 Operation = Install
 Operation = Upgrade
 Type = Package
 Target = ai-memory-bin
 Target = ai-memory
-Target = rtk-bin
-Target = rtk
 Target = opencode
 
 [Action]
