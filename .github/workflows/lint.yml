@@ -12,7 +12,7 @@ jobs:
 
       - name: Sintaxe
         run: |
-          for file in install.sh lib/*.sh profiles/*.sh; do
+          for file in install.sh lib/*.sh profiles/*.sh tests/*.sh; do
             bash -n "$file"
           done
 
@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          shellcheck -x install.sh lib/*.sh profiles/*.sh
+          shellcheck -x install.sh lib/*.sh profiles/*.sh tests/*.sh
 
       - name: shfmt
         run: |
@@ -28,3 +28,23 @@ jobs:
             https://github.com/mvdan/sh/releases/download/v3.10.0/shfmt_v3.10.0_linux_amd64
           chmod +x /tmp/shfmt
           /tmp/shfmt -d -i 2 -ci install.sh lib profiles
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PowerShell syntax and Git configuration
+        shell: pwsh
+        run: ./tests/check-windows.ps1
+
+  profiles:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Dependências
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v4
+
+      - name: Valida os perfis (pacotes duplicados / inexistentes)
+        run: bash tests/check-packages.sh
