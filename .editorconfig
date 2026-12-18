@@ -10,3 +10,10 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+[*.ps1]
+indent_size = 4
+
+[*.reg]
+charset = unset
+end_of_line = crlf
