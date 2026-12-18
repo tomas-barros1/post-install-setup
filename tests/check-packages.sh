@@ -31,6 +31,22 @@ for profile in "$REPO_ROOT"/profiles/*.sh; do
       [[ -n "$dup" ]] && echo "ERRO: pacote duplicado: $dup"
     done < <(printf '%s\n' "${PACMAN_PACKAGES[@]}" | sort | uniq -d)
 
+    # Perfil sem interface gráfica não pode trazer pacotes de desktop/Wayland
+    if [[ "${HAS_DESKTOP_MODULES:-false}" != "true" ]]; then
+      # shellcheck source=/dev/null
+      source "$REPO_ROOT/profiles/desktop.env"
+      # shellcheck source=/dev/null
+      source "$REPO_ROOT/profiles/wayland-wm.env"
+      for pkg in "${PACMAN_PACKAGES[@]}" "${AUR_PACKAGES[@]}"; do
+        for gui in "${DESKTOP_PACMAN_PACKAGES[@]}" "${DESKTOP_AUR_PACKAGES[@]}" \
+          "${WAYLAND_WM_PACMAN_PACKAGES[@]}" "${WAYLAND_WM_AUR_PACKAGES[@]}" \
+          "${WAYBAR_SWAYNC_PACMAN_PACKAGES[@]}" "${WAYBAR_SWAYNC_AUR_PACKAGES[@]}" \
+          "${WALKER_AUR_PACKAGES[@]}" "${BASE_WAYLAND_AUR_PACKAGES[@]}"; do
+          [[ "$pkg" == "$gui" ]] && echo "ERRO: pacote de desktop em perfil sem interface gráfica: $pkg"
+        done
+      done
+    fi
+
     if command -v pacman &>/dev/null; then
       for pkg in "${PACMAN_PACKAGES[@]}"; do
         pacman -Si "$pkg" &>/dev/null || echo "AVISO: '$pkg' não existe nos repos oficiais (Chaotic AUR?)"
