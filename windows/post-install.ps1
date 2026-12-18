@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Pós-instalação do Windows (winget + Chocolatey + tweaks).
+    Pós-instalação do Windows (winget + Chocolatey + tweaks), com configuração interativa do Git e dotfiles.
 
 .PARAMETER InstallWsl
     Habilita o WSL2 e instala o Arch Linux (wsl --install archlinux).
@@ -20,10 +20,10 @@ param(
     [switch]$InstallWsl,
     [switch]$SkipTweaks,
     [switch]$SkipUpgrade,
-    [string]$GitUserName = 'tomas-barros1',
-    [string]$GitUserEmail = 'tomasabbarros3@gmail.com',
+    [string]$GitUserName,
+    [string]$GitUserEmail,
     [string]$DotfilesPath = "$env:USERPROFILE\Desktop\dotfiles",
-    [string]$DotfilesRepoUrl = 'https://github.com/tomas-barros1/dotfiles',
+    [string]$DotfilesRepoUrl,
     [string[]]$PowerShellModules = @('PSReadLine', 'PSFzf'),
     [string]$NeovimConfigPath = "$env:USERPROFILE\Desktop\astro-nvim\.config\nvim"
 )
@@ -138,7 +138,8 @@ function Ensure-Scoop {
 
     try {
         Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-        Invoke-RestMethod -Uri "https://get.scoop.sh" -UseBasicParsing | Invoke-Expression
+        # O instalador do Scoop recusa rodar elevado sem -RunAsAdmin (e este script exige admin)
+        Invoke-Expression "& {$(Invoke-RestMethod -Uri 'https://get.scoop.sh' -UseBasicParsing)} -RunAsAdmin"
 
         Refresh-Env
 
@@ -239,18 +240,31 @@ function Install-WslArch {
         Add-Failure "wsl:install"
     }
 
-    Log "Instalando Arch Linux no WSL..."
-    wsl --install archlinux
+    Log "Instalando o Arch Linux no WSL..."
+    wsl --install archlinux --no-launch
     if ($LASTEXITCODE -ne 0) {
-        Log "AVISO: wsl --install archlinux retornou $LASTEXITCODE. Reinicie o Windows e rode de novo com -InstallWsl."
+        Log "AVISO: não foi possível instalar o Arch agora. Reinicie o Windows e rode: wsl --install archlinux"
         Add-Failure "wsl:archlinux"
-    } else {
-        Log "Arch WSL pronto. Dentro dele: clone o repositório e rode ./install.sh --profile wsl"
     }
 }
 
+function Read-DefaultedValue {
+    param(
+        [Parameter(Mandatory)][string]$Prompt,
+        [string]$Default
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Default)) {
+        return (Read-Host $Prompt).Trim()
+    }
+
+    $value = (Read-Host "$Prompt [$Default]").Trim()
+    if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
+    return $value
+}
+
 function Configure-Git {
-    Log "Configurando o Git..."
+    Log "Configuração interativa do Git..."
 
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Log "AVISO: git não encontrado no PATH. Pulando configuração do Git."
@@ -259,15 +273,44 @@ function Configure-Git {
     }
 
     try {
-        git config --global core.pager delta
-        git config --global interactive.diffFilter "delta --color-only"
-        git config --global delta.navigate true
-        git config --global delta.dark true
-        git config --global merge.conflictStyle zdiff3
-        git config --global user.name $GitUserName
-        git config --global user.email $GitUserEmail
+        $currentName  = git config --global --get user.name 2>$null
+        $currentEmail = git config --global --get user.email 2>$null
 
-        Log "Git configurado (usuario: $GitUserName, email: $GitUserEmail)"
+        $nameDefault  = if ($GitUserName) { $GitUserName } else { $currentName }
+        $emailDefault = if ($GitUserEmail) { $GitUserEmail } else { $currentEmail }
+
+        Write-Host "`n--- Identidade do Git ---" -ForegroundColor Cyan
+        $name = Read-DefaultedValue -Prompt "Nome para commits" -Default $nameDefault
+        $email = Read-DefaultedValue -Prompt "Email para commits" -Default $emailDefault
+
+        if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($email)) {
+            throw "Nome e email do Git não podem ficar vazios."
+        }
+
+        git config --global user.name "$name"
+        if ($LASTEXITCODE -ne 0) { throw "Não foi possível salvar user.name." }
+
+        git config --global user.email "$email"
+        if ($LASTEXITCODE -ne 0) { throw "Não foi possível salvar user.email." }
+
+        Write-Host "`n--- Ferramentas e comportamento do Git ---" -ForegroundColor Cyan
+        $configureExtras = Read-Host "Configurar delta como pager e zdiff3 para conflitos? [S/n]"
+        if ([string]::IsNullOrWhiteSpace($configureExtras) -or $configureExtras -match '^(s|sim|y|yes)$') {
+            $options = [ordered]@{
+                'core.pager' = 'delta'
+                'interactive.diffFilter' = 'delta --color-only'
+                'delta.navigate' = 'true'
+                'delta.dark' = 'true'
+                'merge.conflictStyle' = 'zdiff3'
+            }
+            foreach ($option in $options.GetEnumerator()) {
+                git config --global $option.Key $option.Value
+                if ($LASTEXITCODE -ne 0) { throw "Falha ao configurar $($option.Key)." }
+            }
+            Log "Delta e merge.conflictStyle configurados."
+        }
+
+        Log "Git configurado (usuario: $name, email: $email)"
     }
     catch {
         Log "ERRO ao configurar Git: $($_.Exception.Message)"
@@ -279,24 +322,33 @@ function Configure-Dotfiles {
     Log "Configurando dotfiles ($DotfilesPath)..."
 
     if (-not (Test-Path $DotfilesPath)) {
-        if ($DotfilesRepoUrl) {
-            Log "Repositório não encontrado localmente. Clonando de $DotfilesRepoUrl..."
-            try {
-                git clone $DotfilesRepoUrl $DotfilesPath
-                if ($LASTEXITCODE -ne 0) {
-                    Log "FALHOU ao clonar dotfiles: código $LASTEXITCODE"
-                    Add-Failure "dotfiles:clone"
-                    return
-                }
-            }
-            catch {
-                Log "ERRO ao clonar dotfiles: $($_.Exception.Message)"
+        Write-Host "`n--- Dotfiles ---" -ForegroundColor Cyan
+        $cloneChoice = Read-Host "Dotfiles não encontrados em '$DotfilesPath'. Deseja clonar um repositório? [s/N]"
+        if ($cloneChoice -notmatch '^(s|sim|y|yes)$') {
+            Log "Clonagem de dotfiles ignorada pelo usuário."
+            return
+        }
+
+        $repoUrl = Read-DefaultedValue -Prompt "URL do repositório Git" -Default $DotfilesRepoUrl
+        if ([string]::IsNullOrWhiteSpace($repoUrl)) {
+            Log "AVISO: URL não informada. Pulando dotfiles."
+            return
+        }
+
+        $targetPath = Read-DefaultedValue -Prompt "Diretório de destino" -Default $DotfilesPath
+        try {
+            git clone $repoUrl $targetPath
+            if ($LASTEXITCODE -ne 0) {
+                Log "FALHOU ao clonar dotfiles: código $LASTEXITCODE"
                 Add-Failure "dotfiles:clone"
                 return
             }
-        } else {
-            Log "AVISO: diretório de dotfiles não encontrado em $DotfilesPath e nenhuma URL de repo informada. Pulando."
-            Add-Failure "dotfiles:nao-encontrado"
+            $DotfilesPath = $targetPath
+            Log "Dotfiles clonados em $DotfilesPath"
+        }
+        catch {
+            Log "ERRO ao clonar dotfiles: $($_.Exception.Message)"
+            Add-Failure "dotfiles:clone"
             return
         }
     }
@@ -328,7 +380,8 @@ function Configure-Dotfiles {
     # --- Windows Terminal settings ---
     $wtLocalState = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
     $wtSettingsTarget = Join-Path $wtLocalState 'settings.json'
-    $wtSettingsSource = Get-ChildItem -Path $DotfilesPath -Filter 'settings.json' -Recurse | Select-Object -First 1
+    $wtSettingsSource = Get-ChildItem -Path $DotfilesPath -Filter 'settings.json' -Recurse -File |
+        Where-Object { $_.FullName -match 'terminal' } | Select-Object -First 1
 
     if ($wtSettingsSource) {
         try {
@@ -344,13 +397,14 @@ function Configure-Dotfiles {
             Add-Failure "dotfiles:wt-settings"
         }
     } else {
-        Log "AVISO: settings.json do Windows Terminal não encontrado nos dotfiles. Pulando."
+        Log "AVISO: settings.json do Windows Terminal não encontrado nos dotfiles (precisa estar numa pasta com 'terminal' no caminho, para não confundir com o settings.json do Zed/VS Code). Pulando."
         Add-Failure "dotfiles:wt-settings-nao-encontrado"
     }
 
     # --- Outros arquivos comuns (profiles.json, etc.) ---
     foreach ($file in @('profiles.json', 'defaults.json')) {
-        $src = Get-ChildItem -Path $DotfilesPath -Filter $file -Recurse | Select-Object -First 1
+        $src = Get-ChildItem -Path $DotfilesPath -Filter $file -Recurse -File |
+            Where-Object { $_.FullName -match 'terminal' } | Select-Object -First 1
         if ($src) {
             $dst = Join-Path $wtLocalState $file
             try {
@@ -361,7 +415,7 @@ function Configure-Dotfiles {
                 Log "Arquivo do Windows Terminal aplicado: $file"
             }
             catch {
-                Log "ERRO ao aplicar $file: $($_.Exception.Message)"
+                Log "ERRO ao aplicar ${file}: $($_.Exception.Message)"
                 Add-Failure "dotfiles:$file"
             }
         }
@@ -394,7 +448,7 @@ function Install-PowerShellModule {
             Log "  OK: $mod"
         }
         catch {
-            Log "  FALHOU ao instalar $mod: $($_.Exception.Message)"
+            Log "  FALHOU ao instalar ${mod}: $($_.Exception.Message)"
             Add-Failure "psmodule:$mod"
         }
     }
@@ -450,7 +504,7 @@ Install-Winget "Neovim.Neovim"
 Install-Winget "OpenJS.NodeJS.LTS"
 Install-Winget "GoLang.Go"
 Install-Winget "Rustlang.Rustup"
-Install-Winget "Python.Python"
+Install-Winget "Python.Python.3.14"
 Install-Winget "Python.Launcher"
 Install-Winget "Gyan.FFmpeg"
 Install-Winget "Microsoft.PowerToys"
@@ -492,7 +546,7 @@ Install-Winget "Spotify.Spotify"
 Install-Winget "Valve.Steam"
 Install-Winget "Guru3D.Afterburner"
 Install-Winget "Guru3D.RTSS"
-Install-Winget "InputNet.Helium"
+Install-Winget "ImputNet.Helium"
 
 # ================================
 # VISUAL C++ REDISTRIBUTABLES (2005 até 2015-2022)
