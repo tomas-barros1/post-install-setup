@@ -1,0 +1,16 @@
+# Logs gerados pelo install.sh e pelo post-install.ps1
+post-install-*.log
+postinstall_log.txt
+
+# Backups criados pelos próprios scripts
+*.bak
+*.bak.*
+
+# Arquivos gerados por agentes de IA (rtk, ai-memory, etc.)
+.agents/
+.claude/
+.cursor/
+.codex/
+.gemini/
+.opencode/
+RTK.md
