@@ -363,7 +363,7 @@ main() {
     run_step dotfiles setup_dotfiles "${DOTFILES_DIRS[@]}"
   fi
 
-  # 10. Diretórios XDG + bookmarks do Nautilus (todos os perfis)
+  # 10. Diretórios XDG (todos os perfis) + bookmarks do Nautilus (só perfis gráficos)
   run_step user-dirs setup_user_dirs
 
   # 11. Agentes de IA (ai-memory + RTK) e hook de refresh do pacman

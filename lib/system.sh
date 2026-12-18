@@ -414,6 +414,12 @@ setup_user_dirs() {
   fi
 
   # Nautilus (GTK3 e GTK4) lê os bookmarks de ~/.config/gtk-3.0/bookmarks
+  # Só faz sentido em perfis gráficos (no WSL/CLI não há Nautilus).
+  if [[ "${HAS_DESKTOP_MODULES:-false}" != "true" ]]; then
+    log_info "  ✓ Perfil sem interface gráfica: bookmarks do Nautilus ignorados"
+    return 0
+  fi
+
   local bookmarks_file="$HOME/.config/gtk-3.0/bookmarks"
   local uri
   mkdir -p "$(dirname "$bookmarks_file")"
