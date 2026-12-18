@@ -84,13 +84,13 @@ Ao rodar `./install.sh`, o script:
    - Se deseja otimizar os **mirrors** com `reflector` e (nos perfis com greeter) o **login automático**.
 
 5. Mostra uma caixa de confirmação estilizada antes de iniciar o processo.
-6. Cria os diretórios XDG `~/Downloads`, `~/Documentos`, `~/Imagens`, `~/Músicas`, `~/Vídeos` e `~/Projetos` e os adiciona como bookmarks do **Nautilus** (em todos os perfis).
-7. Configura os agentes de IA instalados com **ai-memory** (memória de longo prazo) e **RTK** (otimização de comandos), incluindo Codex, OpenCode, Cursor, Copilot CLI, Antigravity CLI, Gemini CLI e Claude Code quando presentes. A instalação e os hooks do pacman usam o **mesmo script** (`/usr/local/bin/ai-agents-refresh`), então a detecção dos agentes é idêntica nos dois casos.
+6. Cria os diretórios XDG `~/Downloads`, `~/Documentos`, `~/Imagens`, `~/Músicas`, `~/Vídeos` e `~/Projetos` e, nos perfis gráficos, os adiciona como bookmarks do **Nautilus**.
+7. Configura os agentes de IA instalados com **ai-memory** (memória de longo prazo) e **RTK** (otimização de comandos), incluindo Codex, OpenCode, Cursor, Copilot CLI, Antigravity CLI, Gemini CLI e Claude Code quando presentes, e registra o MCP do ai-memory no **Zed** (`ai-memory install-mcp --client zed`; o Zed só tem MCP, sem hooks de captura). A instalação e os hooks do pacman usam o **mesmo script** (`/usr/local/bin/ai-agents-refresh`), então a detecção dos agentes é idêntica nos dois casos.
 8. Instala dois hooks do pacman:
-   - `ai-agents-refresh.hook` (pós-transação): roda quando um agente é **instalado pela primeira vez** (integra ai-memory + RTK a ele) e quando `ai-memory`, `rtk` ou `opencode` são instalados/atualizados. Se o `ai-memory` foi atualizado, o serviço de usuário é reiniciado (o binário novo aplica as migrações do banco). Roda ~45 s depois da transação (via `systemd-run`) e loga em `/var/log/ai-agents-refresh.log`.
+   - `ai-agents-refresh.hook` (pós-transação): roda quando um agente, o **RTK** ou o **Zed** é **instalado pela primeira vez** (integra ai-memory + RTK a ele; no Zed, só o MCP) e quando `ai-memory` ou `opencode` são instalados/atualizados. Se o `ai-memory` foi atualizado, o serviço de usuário é reiniciado (o binário novo aplica as migrações do banco); quando só o `ai-memory` está na transação, o RTK não é reaplicado. Roda ~45 s depois da transação (via `systemd-run`) e loga em `/var/log/ai-agents-refresh.log`.
    - `ai-memory-backup.hook` (pré-transação): faz backup do ai-memory antes de atualizá-lo, em `~/.local/share/ai-memory-backups/` (mantém os 5 mais recentes). As migrações do banco só andam para frente: um binário antigo não abre dados já migrados.
 
-   **Por que upgrades de agentes/RTK não disparam refresh:** os hooks gravados nos agentes são comandos nativos (`rtk hook claude`, `ai-memory hook --event ...`) que chamam o binário instalado, então atualizar o binário já basta. O refresh só é necessário quando o ai-memory é atualizado, quando um agente novo aparece ou quando o OpenCode muda de versão (o ai-memory escolhe o plugin V1/V2 no setup; o plugin do RTK exige OpenCode 1.18.29+).
+   **Por que upgrades de agentes/RTK não disparam refresh:** os hooks gravados nos agentes são comandos nativos (`rtk hook claude`, `ai-memory hook --event ...`) que chamam o binário instalado, então atualizar o binário já basta. O refresh só é necessário quando o ai-memory é atualizado, quando um agente (ou o RTK) é instalado ou quando o OpenCode muda de versão (o ai-memory escolhe o plugin V1/V2 no setup; o plugin do RTK exige OpenCode 1.18.29+). Se um upgrade do RTK mudar o formato do que ele grava nos agentes, rode `sudo /usr/local/bin/ai-agents-refresh` manualmente.
 9. Aplica higiene/manutenção do sistema: limita o cache do pacman (`paccache`), limita o journal a 500 MB. Não configura swap/zram nem `fstrim.timer`.
 10. Ajusta o `pacman.conf` (`Color`, `ILoveCandy`, `ParallelDownloads = 10`) e o `makepkg.conf` (`MAKEFLAGS=-j$(nproc)`).
 
@@ -113,7 +113,7 @@ systemctl status iwd systemd-resolved
 
 Para voltar ao NetworkManager: `sudo systemctl unmask NetworkManager && sudo systemctl enable --now NetworkManager` (e desabilite o `iwd`).
 
-> 💡 **ai-memory + RTK:** os pacotes `ai-memory-bin` e `rtk-bin` vêm do AUR. O `ai-memory` roda como serviço de usuário (`ai-memory.service`) em `127.0.0.1:49374`; o `rtk` é configurado globalmente para cada agente detectado. Para reaplicar as integrações manualmente (ex.: depois de instalar um agente fora do pacman), rode `sudo /usr/local/bin/ai-agents-refresh` (ou `sudo /usr/local/bin/ai-agents-refresh --restart` para reiniciar o serviço antes). Os hooks gravam o caminho absoluto do binário: se houver um `ai-memory` em `~/.local/bin` sombreando o do pacote (`/usr/bin`), o refresh avisa no log. Se o `~/.claude` (ou similar) vier dos seus dotfiles via `stow`, o setup escreve através do symlink e o repositório de dotfiles fica com alterações pendentes.
+> 💡 **ai-memory + RTK:** os pacotes `ai-memory-bin` e `rtk-bin` vêm do AUR. O `ai-memory` roda como serviço de usuário (`ai-memory.service`) em `127.0.0.1:49374`; o `rtk` é configurado globalmente para cada agente detectado. Para reaplicar as integrações manualmente (ex.: depois de instalar um agente fora do pacman), rode `sudo /usr/local/bin/ai-agents-refresh` (ou `sudo /usr/local/bin/ai-agents-refresh --restart` para reiniciar o serviço antes). Os hooks gravam o caminho absoluto do binário: se houver um `ai-memory` em `~/.local/bin` sombreando o do pacote (`/usr/bin`), o refresh avisa no log. Se o `~/.claude` (ou similar) ou o `~/.config/zed/settings.json` vier dos seus dotfiles via `stow`, o setup escreve através do symlink e o repositório de dotfiles fica com alterações pendentes.
 
 ---
 
@@ -162,8 +162,8 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 - **Aplicações & Utilitários:** Spotify, Steam, MSI Afterburner + RTSS, Helium, SumatraPDF, 7-Zip, VLC, Notepad++, Paint.NET, qBittorrent, Revo Uninstaller, f.lux, Handy, yt-dlp.
 - **Runtimes & Sistema:** Pacotes redistribuíveis Microsoft Visual C++ (2005, 2008, 2010, 2012, 2013 e 2015-2022, x86/x64).
 - **Configurações aplicadas:**
-  - **Git:** pager `delta`, `interactive.diffFilter`, `merge.conflictStyle = zdiff3`, seu nome e e-mail.
-  - **Dotfiles:** copia `Microsoft.PowerShell_profile.ps1` e `settings.json` (Windows Terminal) do seu repo (`C:\Users\<usuario>\Desktop\dotfiles` ou clona de `https://github.com/tomas-barros1/dotfiles`).
+  - **Git:** pede nome e e-mail. Enter aceita os valores de `-GitUserName` e `-GitUserEmail` ou, na ausência deles, a identidade global atual. A configuração do `delta` e do `zdiff3` é opcional.
+  - **Dotfiles:** procura o repositório em `-DotfilesPath` (padrão: `~/Desktop/dotfiles`). Se a pasta não existir, pergunta se deseja clonar e solicita a URL e o destino. `-DotfilesRepoUrl` sugere a URL, mas não dispensa a confirmação. Copia `Microsoft.PowerShell_profile.ps1` e procura o `settings.json` do Windows Terminal em caminhos que contenham `terminal`.
   - **Neovim:** copia a pasta do astro-nvim para `%LOCALAPPDATA%\nvim`.
   - **Sistema:** extensões e arquivos ocultos visíveis, tema escuro, busca sem sugestões do Bing e restauração do clássico **Windows Photo Viewer**.
 
@@ -174,9 +174,10 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 ```
 post-install-setup/
 ├── install.sh                     # Ponto de entrada (interativo com gum ou via flags)
-├── .github/workflows/lint.yml     # CI: ShellCheck, shfmt, PSScriptAnalyzer e validação dos perfis
+├── .github/workflows/lint.yml     # CI: ShellCheck, shfmt, perfis (Arch) e testes PowerShell
 ├── .gitignore                     # Logs, backups e arquivos de agentes
 ├── tests/
+│   ├── check-windows.ps1          # Valida sintaxe e configuração do Git sem executar o instalador
 │   └── check-packages.sh          # Valida perfis e existência dos pacotes (rodado num container Arch)
 ├── .shellcheckrc                  # Exceções para arquivos carregados via source
 ├── .editorconfig                  # Padronização de indentação/fim de linha
