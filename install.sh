@@ -48,7 +48,7 @@ Variáveis de ambiente (opcionais):
   POST_INSTALL_TIMEZONE             Padrão: America/Sao_Paulo
   POST_INSTALL_REGDOM               Padrão: BR
   POST_INSTALL_MIRROR_COUNTRIES     Padrão: "Brazil,United States"
-  POST_INSTALL_WIRED_NETWORKD=true  Habilita DHCP de cabo via systemd-networkd (iwd não faz)
+  POST_INSTALL_WIRED_NETWORKD       auto (padrão: mantém DHCP de cabo se a conexão atual é cabeada) | true | false
   GIT_USER_NAME, GIT_USER_EMAIL     Configuração do Git sem perguntas
   POST_INSTALL_LOGFILE              Caminho do arquivo de log
 USAGE

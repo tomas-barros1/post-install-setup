@@ -44,8 +44,21 @@ setup_network() {
   done
 
   enable_iwd
-  if [[ "${POST_INSTALL_WIRED_NETWORKD:-false}" == "true" ]]; then
-    # Opt-in: o iwd não cuida de cabo
+
+  # O iwd não cuida de cabo. Em "auto" (padrão), mantém o DHCP cabeado se a rota
+  # padrão atual passa por uma interface cabeada: senão a máquina ficaria sem rede
+  # no próximo boot (ex.: desktop só com cabo).
+  local wired="${POST_INSTALL_WIRED_NETWORKD:-auto}"
+  if [[ "$wired" == "auto" ]]; then
+    if ip -o route show default 2>/dev/null | grep -Eq ' dev (en|eth)'; then
+      wired=true
+      log_info "  ✓ Conexão atual é por cabo: DHCP cabeado (systemd-networkd) será mantido"
+    else
+      wired=false
+    fi
+  fi
+
+  if [[ "$wired" == "true" ]]; then
     sudo systemctl unmask systemd-networkd.service systemd-networkd.socket &>/dev/null || true
     setup_wired_networkd
   fi
