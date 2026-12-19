@@ -244,13 +244,18 @@ if user_has ai-memory; then
   [[ "$HAS_CODEX" == "true" ]] && agent_args+=(--agent codex)
   [[ "$HAS_CURSOR" == "true" ]] && agent_args+=(--agent cursor)
   [[ "$HAS_COPILOT" == "true" ]] && agent_args+=(--agent copilot-cli)
-  [[ "$HAS_OPENCODE" == "true" ]] && agent_args+=(--agent open-code)
+  [[ "$HAS_OPENCODE" == "true" ]] && agent_args+=(--agent opencode)
   [[ "$HAS_GEMINI" == "true" ]] && agent_args+=(--agent gemini-cli)
   [[ "$HAS_AGY" == "true" ]] && agent_args+=(--agent antigravity-cli)
 
   # O setup só autodetecta agentes que já têm histórico de sessões; por isso os
   # agentes são nomeados explicitamente. Idempotente.
-  if run_as_user ai-memory setup --yes "${agent_args[@]}" >>"$LOG_FILE" 2>&1; then
+  # Sem systemd rodando (ex.: WSL antes do primeiro reinício com o wsl.conf novo)
+  # não há serviço de usuário: o setup só integra os agentes (--no-service). Rode
+  # `ai-agents-refresh --restart` depois do reinício para subir o serviço.
+  setup_flags=(--yes)
+  [[ -d /run/systemd/system ]] || setup_flags+=(--no-service)
+  if run_as_user ai-memory setup "${setup_flags[@]}" "${agent_args[@]}" >>"$LOG_FILE" 2>&1; then
     log "ai-memory: ok (${agent_args[*]:-autodetecção})"
   else
     log "ai-memory: setup FALHOU (veja $LOG_FILE)"

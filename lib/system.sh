@@ -27,10 +27,14 @@ setup_locale() {
     FAILED_STEPS+=("locale:locale-gen")
   fi
 
+  # localectl precisa do systemd rodando (falha em WSL sem systemd): nesse caso
+  # grava /etc/locale.conf direto, que é o que o localectl faria.
   if sudo localectl set-locale "LANG=${locale_name}" 2>/dev/null; then
     log_info "  ✓ LANG=${locale_name}"
+  elif echo "LANG=${locale_name}" | sudo tee /etc/locale.conf >/dev/null; then
+    log_info "  ✓ LANG=${locale_name} (gravado em /etc/locale.conf)"
   else
-    log_warn "  ✗ Falha ao definir locale (localectl)"
+    log_warn "  ✗ Falha ao definir locale (localectl e /etc/locale.conf)"
     FAILED_STEPS+=("locale:set-locale")
   fi
 
@@ -405,6 +409,8 @@ setup_user_dirs() {
     # Preenche os demais diretórios XDG conforme o locale (Desktop, Modelos, etc.)
     xdg-user-dirs-update 2>/dev/null || true
     for i in "${!dir_names[@]}"; do
+      # PROJECTS não é um nome XDG válido: só a pasta é criada, sem --set
+      [[ "${dir_names[$i]}" == "PROJECTS" ]] && continue
       xdg-user-dirs-update --set "${dir_names[$i]}" "${dir_paths[$i]}" 2>/dev/null || true
     done
     log_info "  ✓ user-dirs.dirs atualizado (${dir_labels[*]})"
@@ -482,7 +488,11 @@ setup_maintenance() {
       FAILED_STEPS+=("maintenance:paccache")
     fi
 
-    if sudo systemctl enable --now paccache.timer 2>/dev/null; then
+    # Sem systemd rodando (ex.: WSL sem systemd=true) o "enable --now" falharia
+    if sudo systemctl enable paccache.timer 2>/dev/null; then
+      if systemd_running; then
+        sudo systemctl start paccache.timer 2>/dev/null || true
+      fi
       log_info "  ✓ paccache.timer habilitado"
     else
       log_warn "  ✗ Falha ao habilitar paccache.timer"
