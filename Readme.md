@@ -14,7 +14,7 @@ Caso você instale o Arch Linux utilizando o instalador oficial **`archinstall`*
 
 - **Type / Profile:** Escolha **`Minimal`** (Hyprland, Sway ou Noctalia via este script).
 - **Network Configuration (Rede) — ⚠️ MUITO IMPORTANTE:**
-  - Escolha uma instalação **minimalista** de rede. O script usa **`iwd` + `impala`** para Wi‑Fi (o próprio `iwd` faz o DHCP) e **`systemd-resolved`** só para DNS, e desativa o `NetworkManager` e o `systemd-networkd`.
+  - Escolha uma instalação **minimalista** de rede. O script usa **`iwd` + `impala`** para Wi‑Fi (o próprio `iwd` faz o DHCP) e **`systemd-resolved`** só para DNS, e desativa o `NetworkManager` (o `systemd-networkd` só fica ativo para o DHCP do cabo, quando a conexão durante a instalação é cabeada).
   - ❌ **NUNCA escolha _"Copy ISO configuration"_**: essa opção copia as regras temporárias do `systemd-networkd` da ISO, causando conflitos crônicos de sysctl, DNS e disputa de interface.
 - **Audio Server:** Pode deixar em branco; o script instala e habilita **PipeWire + WirePlumber** de forma explícita.
 - **Driver Gráfico:** Escolha o driver correspondente ao seu hardware (ex: `AMD / ATI (open-source)`, `Intel` ou `Nvidia`).
@@ -71,7 +71,7 @@ Ao rodar `./install.sh`, o script:
    - **Arch WSL**: Ambiente Arch WSL focado em ferramentas de desenvolvimento CLI
 3. Nos perfis **window manager** (`Hyprland`, `Hyprland (Noctalia)` e `Sway`), o script:
    - Instala **`iwd`**, **`impala`** e `wireless-regdb` (e define o regdomain, padrão `BR`).
-   - Masca o **`NetworkManager`** e habilita `iwd` (puro) e `systemd-resolved` (DNS, que o `iwd` usa por padrão). Cabo **não** é gerenciado; para DHCP em ethernet rode com `POST_INSTALL_WIRED_NETWORKD=true`. **A troca de rede só vale a partir do próximo boot**, e é feita por último para não interromper downloads.
+   - Masca o **`NetworkManager`** e habilita `iwd` (puro) e `systemd-resolved` (DNS, que o `iwd` usa por padrão). Cabo: o `iwd` não cuida de ethernet, então com `POST_INSTALL_WIRED_NETWORKD=auto` (padrão) o DHCP cabeado via `systemd-networkd` é mantido se a rota padrão da instalação passa por uma interface cabeada; use `true` ou `false` para forçar. **A troca de rede só vale a partir do próximo boot**, e é feita por último para não interromper downloads.
    - Aplica ajustes para tentar desativar o **power save do Wi‑Fi** (o tweak do `iwlwifi` só se houver placa Intel).
    - Configura o **UFW** (`deny incoming` / `allow outgoing`, SSH só se o `sshd` estiver habilitado) e habilita o `ufw.service` para persistir no boot.
    - Habilita o **Bluetooth** (`bluetooth.service`) sem iniciar o applet do Blueman junto com a sessão.
@@ -113,7 +113,7 @@ systemctl status iwd systemd-resolved
 
 Para voltar ao NetworkManager: `sudo systemctl unmask NetworkManager && sudo systemctl enable --now NetworkManager` (e desabilite o `iwd`).
 
-> 💡 **ai-memory + RTK:** os pacotes `ai-memory-bin` e `rtk-bin` vêm do AUR. O `ai-memory` roda como serviço de usuário (`ai-memory.service`) em `127.0.0.1:49374`; o `rtk` é configurado globalmente para cada agente detectado. Para reaplicar as integrações manualmente (ex.: depois de instalar um agente fora do pacman), rode `sudo /usr/local/bin/ai-agents-refresh` (ou `sudo /usr/local/bin/ai-agents-refresh --restart` para reiniciar o serviço antes). Os hooks gravam o caminho absoluto do binário: se houver um `ai-memory` em `~/.local/bin` sombreando o do pacote (`/usr/bin`), o refresh avisa no log. Se o `~/.claude` (ou similar) ou o `~/.config/zed/settings.json` vier dos seus dotfiles via `stow`, o setup escreve através do symlink e o repositório de dotfiles fica com alterações pendentes.
+> 💡 **ai-memory + RTK:** os pacotes `ai-memory-bin` e `rtk-bin` vêm do AUR. O `ai-memory` roda como serviço de usuário (`ai-memory.service`) em `127.0.0.1:49374`; o `rtk` é configurado globalmente para cada agente detectado. Para reaplicar as integrações manualmente (ex.: depois de instalar um agente fora do pacman), rode `sudo /usr/local/bin/ai-agents-refresh` (ou `sudo /usr/local/bin/ai-agents-refresh --restart` para reiniciar o serviço antes). Se o WSL ainda não estiver com systemd (o `/etc/wsl.conf` só vale após `wsl --shutdown`), o setup do ai-memory roda com `--no-service`; depois do reinício rode `sudo /usr/local/bin/ai-agents-refresh --restart` para subir o serviço. Os hooks gravam o caminho absoluto do binário: se houver um `ai-memory` em `~/.local/bin` sombreando o do pacote (`/usr/bin`), o refresh avisa no log. Se o `~/.claude` (ou similar) ou o `~/.config/zed/settings.json` vier dos seus dotfiles via `stow`, o setup escreve através do symlink e o repositório de dotfiles fica com alterações pendentes.
 
 ---
 
@@ -156,7 +156,7 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 ### 📦 O que o script do Windows instala?
 
 - **Gerenciadores de Pacotes:** `Winget`, `Chocolatey` e `Scoop`.
-- **Desenvolvimento:** Git, Visual Studio Community, Docker Desktop, Neovim, Python (versão mais recente), Python Launcher, FFmpeg, Yaak, Go, Rust, Node.js LTS, PowerToys.
+- **Desenvolvimento:** Git, Visual Studio Community, Docker Desktop, Neovim, Python 3.14, Python Launcher, FFmpeg, Yaak, Go, Rust, Node.js LTS, PowerToys.
 - **Terminal & Shell:** Windows Terminal, PowerShell 7, Starship, fzf, zoxide, bat, delta, ripgrep (rg), fd, eza, lazygit, lazydocker, Cascadia Code Nerd Font, JetBrains Mono Nerd Font.
 - **Módulos do PowerShell 7:** `PSReadLine` e `PSFzf` (instalados da PowerShell Gallery).
 - **Aplicações & Utilitários:** Spotify, Steam, MSI Afterburner + RTSS, Helium, SumatraPDF, 7-Zip, VLC, Notepad++, Paint.NET, qBittorrent, Revo Uninstaller, f.lux, Handy, yt-dlp.
