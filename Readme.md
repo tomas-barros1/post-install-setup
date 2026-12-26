@@ -13,7 +13,7 @@ Por padrão o instalador é **interativo**: basta rodar o script e escolher as o
 Caso você instale o Arch Linux utilizando o instalador oficial **`archinstall`**, siga estas orientações para garantir uma base limpa:
 
 - **Type / Profile:** Escolha **`Minimal`** (Hyprland ou Noctalia via este script).
-- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. O script mantém o gerenciador instalado. Os perfis gráficos instalam o `network-manager-applet` (`nm-applet`), que funciona com NetworkManager e aparece no tray do Waybar.
+- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. Os perfis gráficos mantêm NetworkManager e instalam `wlctl-bin` (AUR), um TUI para Wi‑Fi, Ethernet e VPN que usa o NetworkManager. Ele precisa do serviço NetworkManager ativo. [wlctl](https://github.com/aashish-thapa/wlctl).
 - **Audio Server:** Pode deixar em branco; o script instala e habilita **PipeWire + WirePlumber** de forma explícita.
 - **Driver Gráfico:** Escolha o driver correspondente ao seu hardware (ex: `AMD / ATI (open-source)`, `Intel` ou `Nvidia`).
 - **Additional Packages:** Adicione pelo menos **`git`** e **`curl`**.
@@ -66,7 +66,7 @@ Ao rodar `./install.sh`, o script:
    - **Hyprland (Noctalia)**: Hyprland integrado com a suíte Noctalia Shell
    - **Arch WSL**: Ambiente Arch WSL focado em ferramentas de desenvolvimento CLI
 3. Nos perfis **window manager** (`Hyprland` e `Hyprland (Noctalia)`), o script:
-   - Instala o applet do **NetworkManager** (`nm-applet`) para gerenciar conexões pelo tray.
+   - Instala o **wlctl** para gerenciar Wi‑Fi, Ethernet e VPN pelo terminal via NetworkManager.
    - Configura o **UFW** (`deny incoming` / `allow outgoing`, SSH só se o `sshd` estiver habilitado) e habilita o `ufw.service` para persistir no boot.
    - Habilita o **Bluetooth** (`bluetooth.service`) sem iniciar o applet do Blueman junto com a sessão.
    - Habilita o **PipeWire/WirePlumber** para áudio.
