@@ -119,10 +119,6 @@ print_summary() {
   echo "  2. Reinicie o terminal para ativar Fish shell e Mise"
   echo "  3. Execute 'mise doctor' para validar as runtimes instaladas"
   echo "  4. Se estiver usando tmux, pressione <prefix> + I para instalar plugins via TPM"
-  if [[ "${HAS_DESKTOP_MODULES:-false}" == "true" ]]; then
-    echo "  5. Rede: a troca NetworkManager -> iwd vale a partir do PRÓXIMO boot."
-    echo "     Wi-Fi: conecte com 'impala' ou 'iwctl'. Cabo: DHCP só se habilitado (POST_INSTALL_WIRED_NETWORKD)."
-  fi
   echo ""
   log_info "Log salvo em: $LOGFILE (inclui a saída do pacman/yay)"
   echo ""

@@ -38,7 +38,6 @@ AUR_PACKAGES=(
 
 DOTFILES_DIRS=(
   "foot"
-  "fish"
   "zed"
   "hyprland-noctalia"
   "noctalia-shell"

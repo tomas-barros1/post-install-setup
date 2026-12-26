@@ -112,6 +112,7 @@ setup_dotfiles() {
   for dir in "${dotfiles_dirs[@]}"; do
     if [[ ! -d "$dotfiles_dir/$dir" ]]; then
       log_warn "  Diretório '$dir' não encontrado em dotfiles"
+      FAILED_STEPS+=("stow:missing:$dir")
       continue
     fi
 
@@ -178,22 +179,6 @@ setup_fish_shell() {
   else
     log_warn "Falha ao alterar o shell padrão para Fish"
     FAILED_STEPS+=("chsh:fish")
-  fi
-
-  log_step "Instalando Fisher (gerenciador de plugins do Fish)..."
-
-  if fish -c 'functions -q fisher' 2>/dev/null; then
-    log_info "Fisher já está instalado"
-  else
-    if fish -c '
-      curl -sL https://raw.githubusercontent.com/jorgebucaran/fisher/main/functions/fisher.fish | source
-      fisher install jorgebucaran/fisher
-    ' 2>/dev/null; then
-      log_info "Fisher instalado com sucesso!"
-    else
-      log_warn "Falha ao instalar Fisher"
-      FAILED_STEPS+=("fisher:install")
-    fi
   fi
 
 }
@@ -273,8 +258,6 @@ setup_gsettings() {
 
   gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' 2>/dev/null || true
   gsettings set org.gnome.desktop.interface monospace-font-name 'JetBrainsMono Nerd Font 10' 2>/dev/null || true
-  gsettings set org.gnome.desktop.interface font-name 'Inter 10' 2>/dev/null || true
-  gsettings set org.gnome.desktop.interface document-font-name 'Inter 10' 2>/dev/null || true
   gsettings set org.gnome.desktop.wm.preferences button-layout ':' 2>/dev/null || true
   gsettings set com.github.stunkymonkey.nautilus-open-any-terminal terminal "$term_app" 2>/dev/null || true
 
@@ -519,86 +502,6 @@ setup_maintenance() {
   fi
 }
 
-install_ai_agents_refresh_hook() {
-  local refresh_template="$REPO_ROOT/lib/ai-agents-refresh.sh"
-  local hook_file refresh_tmp
-
-  if [[ ! -f "$refresh_template" ]]; then
-    log_warn "  ✗ Template do refresh de agentes não encontrado"
-    FAILED_STEPS+=("ai-agents:templates")
-    return 1
-  fi
-
-  refresh_tmp="$(mktemp)"
-  sed "s|@TARGET_USER@|${USER:-$(id -un)}|g" "$refresh_template" >"$refresh_tmp"
-
-  if sudo install -m 0755 "$refresh_tmp" /usr/local/bin/ai-agents-refresh; then
-    log_info "  ✓ /usr/local/bin/ai-agents-refresh"
-  else
-    log_warn "  ✗ Falha ao instalar ai-agents-refresh"
-    FAILED_STEPS+=("ai-agents:refresh-script")
-  fi
-  rm -f "$refresh_tmp"
-
-  # Hooks do pacman: refresh pós-transação e backup do ai-memory pré-upgrade
-  sudo install -d -m 0755 /etc/pacman.d/hooks
-  for hook_file in ai-agents-refresh.hook ai-memory-backup.hook; do
-    if [[ ! -f "$REPO_ROOT/lib/$hook_file" ]]; then
-      log_warn "  ✗ $hook_file não encontrado no repositório"
-      FAILED_STEPS+=("ai-agents:$hook_file")
-      continue
-    fi
-    if [[ -f "/etc/pacman.d/hooks/$hook_file" ]] &&
-      sudo cmp -s "$REPO_ROOT/lib/$hook_file" "/etc/pacman.d/hooks/$hook_file"; then
-      log_info "  ✓ Hook do pacman: $hook_file (já atualizado)"
-      continue
-    fi
-    backup_file "/etc/pacman.d/hooks/$hook_file"
-    if sudo install -m 0644 "$REPO_ROOT/lib/$hook_file" "/etc/pacman.d/hooks/$hook_file"; then
-      log_info "  ✓ Hook do pacman: $hook_file"
-    else
-      log_warn "  ✗ Falha ao instalar $hook_file"
-      FAILED_STEPS+=("ai-agents:$hook_file")
-    fi
-  done
-
-  # Logrotate para /var/log/ai-agents-refresh.log
-  local logrotate_conf="/etc/logrotate.d/ai-agents-refresh"
-  if [[ ! -f "$logrotate_conf" ]]; then
-    if printf '/var/log/ai-agents-refresh.log {\n    rotate 4\n    weekly\n    missingok\n    compress\n    notifempty\n}\n' |
-      sudo tee "$logrotate_conf" >/dev/null; then
-      log_info "  ✓ logrotate configurado para ai-agents-refresh.log"
-    else
-      log_warn "  ✗ Falha ao criar configuração de logrotate"
-      FAILED_STEPS+=("ai-agents:logrotate")
-    fi
-  else
-    log_info "  ✓ logrotate já configurado"
-  fi
-}
-
-# Integra ai-memory e RTK aos agentes instalados. Usa o MESMO script dos hooks do
-# pacman (/usr/local/bin/ai-agents-refresh), então instalação e atualização
-# seguem exatamente a mesma lógica de detecção.
-setup_ai_agents() {
-  log_step "Configurando agentes de IA (ai-memory + RTK)..."
-
-  if ! command -v ai-memory &>/dev/null && ! command -v rtk &>/dev/null; then
-    log_warn "  ai-memory e RTK não encontrados; integração ignorada"
-    FAILED_STEPS+=("ai-agents:tools-missing")
-    return 1
-  fi
-
-  install_ai_agents_refresh_hook || return 1
-
-  if run_logged sudo env AI_AGENTS_REFRESH_VERBOSE=1 /usr/local/bin/ai-agents-refresh; then
-    log_info "  ✓ ai-memory e RTK integrados aos agentes instalados"
-  else
-    log_warn "  ✗ Alguma integração falhou (ver /var/log/ai-agents-refresh.log)"
-    FAILED_STEPS+=("ai-agents:refresh")
-  fi
-}
-
 default_wayland_post_install() {
   setup_gsettings "footclient"
   setup_mime_associations "helium.desktop" "org.gnome.TextEditor.desktop" "org.gnome.Loupe.desktop"
@@ -611,7 +514,7 @@ default_wayland_post_install() {
 }
 
 setup_greeter() {
-  local greeter_type="${1:-hyprland}" # hyprland ou sway
+  local greeter_type="${1:-hyprland}" # hyprland
   local config_root="$REPO_ROOT/config/greeter/$greeter_type"
   local dest_dir="/etc/greetd"
   local autologin="${GREETER_AUTOLOGIN:-true}"

@@ -13,7 +13,7 @@ LOGFILE="${POST_INSTALL_LOGFILE:-$HOME/post-install-$(date +%Y%m%d-%H%M%S).log}"
 ASSUME_YES=false
 DRY_RUN=false
 SELECTED_PROFILE=""
-OPT_CHAOTIC="" OPT_GAMING="" OPT_GIT="" OPT_MIRRORS="" OPT_AUTOLOGIN=""
+OPT_CHAOTIC="" OPT_GAMING="" OPT_GIT="" OPT_AUTOLOGIN=""
 
 # Carregar módulos da biblioteca
 source "$REPO_ROOT/lib/log.sh"
@@ -31,13 +31,12 @@ Uso: ./install.sh [opções]
 Sem opções, o script é interativo (menus do gum).
 
 Opções:
-  -p, --profile NOME     hyprland | hyprland-noctalia | sway | wsl
-  -y, --yes              Não pergunta nada; aceita os padrões (inclui gaming,
-                         Chaotic AUR, mirrors e autologin). Exige --profile.
+  -p, --profile NOME     hyprland | hyprland-noctalia | wsl
+  -y, --yes              Não pergunta nada; mantém Chaotic AUR, gaming e
+                         autologin desativados por padrão. Exige --profile.
       --dry-run          Mostra o plano (perfil e pacotes) e sai sem alterar nada
       --[no-]chaotic     Habilita / não habilita o Chaotic AUR
       --[no-]gaming      Instala / não instala o setup de jogos
-      --[no-]mirrors     Otimiza / não otimiza mirrors com reflector
       --[no-]autologin   Greeter com / sem login automático (initial_session)
       --[no-]git         Configura / não configura o Git
   -h, --help             Mostra esta ajuda
@@ -46,9 +45,6 @@ Variáveis de ambiente (opcionais):
   DOTFILES_REPO, DOTFILES_DIR       Repositório e pasta dos dotfiles
   POST_INSTALL_LOCALE               Padrão: pt_BR.UTF-8
   POST_INSTALL_TIMEZONE             Padrão: America/Sao_Paulo
-  POST_INSTALL_REGDOM               Padrão: BR
-  POST_INSTALL_MIRROR_COUNTRIES     Padrão: "Brazil,United States"
-  POST_INSTALL_WIRED_NETWORKD       auto (padrão: mantém DHCP de cabo se a conexão atual é cabeada) | true | false
   GIT_USER_NAME, GIT_USER_EMAIL     Configuração do Git sem perguntas
   POST_INSTALL_LOGFILE              Caminho do arquivo de log
 USAGE
@@ -87,14 +83,6 @@ parse_args() {
         ;;
       --no-gaming)
         OPT_GAMING=false
-        shift
-        ;;
-      --mirrors)
-        OPT_MIRRORS=true
-        shift
-        ;;
-      --no-mirrors)
-        OPT_MIRRORS=false
         shift
         ;;
       --autologin)
@@ -165,7 +153,6 @@ select_profile_interactive() {
   local options=(
     "hyprland           -> Hyprland + Waybar + Walker + Regreet"
     "hyprland-noctalia  -> Hyprland com a suíte Noctalia Shell"
-    "sway               -> Sway Wayland i3-compatible"
     "wsl                -> Arch WSL (Desenvolvimento CLI)"
   )
 
@@ -176,9 +163,9 @@ select_profile_interactive() {
   else
     echo "Selecione o ambiente que deseja instalar:"
     PS3="Digite o número da opção: "
-    select opt in "hyprland" "hyprland-noctalia" "sway" "wsl" "Sair"; do
+    select opt in "hyprland" "hyprland-noctalia" "wsl" "Sair"; do
       case "$opt" in
-        "hyprland" | "hyprland-noctalia" | "sway" | "wsl")
+        "hyprland" | "hyprland-noctalia" | "wsl")
           SELECTED_PROFILE="$opt"
           break
           ;;
@@ -194,14 +181,13 @@ select_profile_interactive() {
 }
 
 print_plan() {
-  local yn_chaotic="$1" yn_gaming="$2" yn_git="$3" yn_mirrors="$4" yn_autologin="$5"
+  local yn_chaotic="$1" yn_gaming="$2" yn_git="$3" yn_autologin="$4"
   echo ""
   echo "Perfil:            $PROFILE_NAME"
   echo "Descrição:         $PROFILE_DESCRIPTION"
   echo "Chaotic AUR:       $yn_chaotic"
   echo "Setup Gaming:      $yn_gaming"
   echo "Configurar Git:    $yn_git"
-  echo "Otimizar mirrors:  $yn_mirrors"
   echo "Autologin greeter: $yn_autologin"
   echo "Log:               $LOGFILE"
   echo ""
@@ -224,17 +210,20 @@ yn() { [[ "$1" == "true" ]] && echo "Sim" || echo "Não"; }
 main() {
   parse_args "$@"
 
-  mkdir -p "$(dirname "$LOGFILE")"
-  echo "Post-Install Arch Linux v$VERSION - $(date)" >"$LOGFILE"
+  # Dry-run não instala o gum, pede sudo nem exige conectividade.
+  if [[ "$DRY_RUN" != "true" ]]; then
+    mkdir -p "$(dirname "$LOGFILE")"
+    echo "Post-Install Arch Linux v$VERSION - $(date)" >"$LOGFILE"
 
-  # 1. Validações iniciais e garantia do Gum
-  check_arch_linux
-  check_not_root
-  check_pre_dependencies
-  check_connectivity
-  check_disk_space
-  if [[ "$ASSUME_YES" != "true" ]]; then
-    ensure_gum
+    # 1. Validações iniciais e garantia do Gum
+    check_arch_linux
+    check_not_root
+    check_pre_dependencies
+    check_connectivity
+    check_disk_space
+    if [[ "$ASSUME_YES" != "true" ]]; then
+      ensure_gum
+    fi
   fi
 
   # 2. Seleção do perfil (flag ou menu)
@@ -268,21 +257,16 @@ main() {
 
   # 3. Perguntas opcionais
   local enable_chaotic=false enable_gaming=false configure_git=false
-  local enable_mirrors=false
   GREETER_AUTOLOGIN=false
 
   if [[ "${HAS_CHAOTIC_AUR:-false}" == "true" ]] &&
-    ask_yes_no "Deseja habilitar o repositório Chaotic AUR (binários pré-compilados do AUR)?" true "$OPT_CHAOTIC"; then
+    ask_yes_no "Deseja habilitar o repositório Chaotic AUR (binários pré-compilados do AUR)?" false "$OPT_CHAOTIC"; then
     enable_chaotic=true
   fi
 
   if [[ "${HAS_GAMING:-false}" == "true" ]] &&
-    ask_yes_no "Deseja instalar o setup de Jogos (Steam, driver Vulkan da sua GPU, Lutris, GameMode, GOverlay)?" true "$OPT_GAMING"; then
+    ask_yes_no "Deseja instalar o setup de Jogos (Steam, driver Vulkan da sua GPU, Lutris, GameMode, GOverlay)?" false "$OPT_GAMING"; then
     enable_gaming=true
-  fi
-
-  if ask_yes_no "Deseja otimizar os mirrors do pacman com reflector?" true "$OPT_MIRRORS"; then
-    enable_mirrors=true
   fi
 
   if [[ -n "$OPT_GIT" ]]; then
@@ -297,7 +281,7 @@ main() {
   fi
 
   if [[ -n "${HAS_GREETER:-}" ]] &&
-    ask_yes_no "Login automático no greeter (sem senha)? Só recomendado com disco criptografado." true "$OPT_AUTOLOGIN"; then
+    ask_yes_no "Login automático no greeter (sem senha)? Só recomendado com disco criptografado." false "$OPT_AUTOLOGIN"; then
     GREETER_AUTOLOGIN=true
   fi
 
@@ -305,7 +289,7 @@ main() {
   if [[ "$DRY_RUN" == "true" ]]; then
     log_banner "DRY-RUN: nada será alterado"
     print_plan "$(yn "$enable_chaotic")" "$(yn "$enable_gaming")" "$(yn "$configure_git")" \
-      "$(yn "$enable_mirrors")" "$(yn "$GREETER_AUTOLOGIN")"
+      "$(yn "$GREETER_AUTOLOGIN")"
     exit 0
   fi
 
@@ -320,7 +304,7 @@ main() {
       "Chaotic AUR: $(yn "$enable_chaotic")" \
       "Setup Gaming: $(yn "$enable_gaming")" \
       "Configurar Git: $(yn "$configure_git")" \
-      "Otimizar mirrors: $(yn "$enable_mirrors")" \
+      "Autologin greeter: $(yn "$GREETER_AUTOLOGIN")" \
       "Log: $LOGFILE"
 
     if ! gum confirm "Iniciar a instalação agora?"; then
@@ -339,12 +323,9 @@ main() {
   # 5. Locale e timezone (antes de tudo — xdg-user-dirs depende do locale)
   run_step locale setup_locale
 
-  # 6. Ajustes de pacman/makepkg, mirrors e Chaotic AUR
+  # 6. Ajustes de pacman/makepkg e Chaotic AUR
   run_step pacman-conf setup_pacman_conf
   run_step makepkg-conf setup_makepkg_conf
-  if [[ "$enable_mirrors" == "true" ]]; then
-    run_step mirrors setup_mirrors
-  fi
   if [[ "$enable_chaotic" == "true" ]]; then
     run_step chaotic-aur setup_chaotic_aur
   fi
@@ -366,50 +347,45 @@ main() {
   # 10. Diretórios XDG (todos os perfis) + bookmarks do Nautilus (só perfis gráficos)
   run_step user-dirs setup_user_dirs
 
-  # 11. Agentes de IA (ai-memory + RTK) e hook de refresh do pacman
-  run_step ai-agents setup_ai_agents
-
-  # 12. Higiene e manutenção do sistema
+  # 11. Higiene e manutenção do sistema
   run_step maintenance setup_maintenance
 
-  # 13. Serviços base
+  # 12. Serviços base
   run_step docker setup_docker
   run_step fish setup_fish_shell
   run_step tpm setup_tpm
 
-  # 14. Git
+  # 13. Git
   if [[ "$configure_git" == "true" ]]; then
     run_step git setup_git
   fi
 
-  # 15. Greeter
+  # 14. Greeter
   if [[ -n "${HAS_GREETER:-}" ]]; then
     run_step greeter setup_greeter "$HAS_GREETER"
   fi
 
-  # 16. Gaming
+  # 15. Gaming
   if [[ "$enable_gaming" == "true" ]]; then
     run_step gaming setup_gaming
   fi
 
-  # 17. Pós-instalação específica do perfil
+  # 16. Pós-instalação específica do perfil
   if declare -f profile_post_install >/dev/null; then
     run_step profile-post-install profile_post_install
   fi
 
-  # 18. Rede, firewall, bluetooth e áudio — por ÚLTIMO, para que a troca de
-  #     gerenciador de rede nunca interrompa downloads das etapas anteriores.
+  # 17. Bluetooth, áudio e firewall (somente perfis desktop)
   if [[ "${HAS_DESKTOP_MODULES:-false}" == "true" ]]; then
     run_step bluetooth setup_bluetooth
     run_step audio setup_audio
     run_step firewall setup_firewall
-    run_step network setup_network
   fi
 
-  # 19. Limpeza
+  # 18. Limpeza
   run_step cleanup cleanup_yay
 
-  # 20. Resumo final
+  # 19. Resumo final
   print_summary "$PROFILE_NAME"
 }
 

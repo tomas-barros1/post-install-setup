@@ -56,33 +56,6 @@ setup_makepkg_conf() {
   fi
 }
 
-setup_mirrors() {
-  local countries="${POST_INSTALL_MIRROR_COUNTRIES:-Brazil,United States}"
-  log_step "Otimizando mirrors com reflector (${countries})..."
-
-  if ! command -v reflector &>/dev/null; then
-    if ! run_logged sudo pacman -S --needed --noconfirm reflector; then
-      FAILED_STEPS+=("mirrors:reflector")
-      return 1
-    fi
-  fi
-
-  backup_file /etc/pacman.d/mirrorlist
-  # O reflector só grava o arquivo no final; se falhar, a mirrorlist original permanece.
-  if ! run_logged sudo reflector --country "$countries" --protocol https --age 24 \
-    --latest 10 --sort rate --save /etc/pacman.d/mirrorlist; then
-    log_warn "reflector falhou; mantendo a mirrorlist atual"
-    FAILED_STEPS+=("mirrors:reflector-run")
-    return 1
-  fi
-
-  # Atualização semanal automática
-  printf -- '--save /etc/pacman.d/mirrorlist\n--protocol https\n--country %s\n--latest 10\n--age 24\n--sort rate\n' \
-    "$countries" | sudo tee /etc/xdg/reflector/reflector.conf >/dev/null
-  sudo systemctl enable reflector.timer &>/dev/null || true
-  log_info "Mirrors otimizados e reflector.timer habilitado!"
-}
-
 install_pacman_packages() {
   local packages=("$@")
   if [[ ${#packages[@]} -eq 0 ]]; then

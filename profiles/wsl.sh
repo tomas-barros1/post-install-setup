@@ -10,9 +10,7 @@ PROFILE_DESCRIPTION="Ambiente Arch WSL focado em desenvolvimento CLI (sem interf
 source "$REPO_ROOT/profiles/base.env"
 
 PACMAN_PACKAGES=("${BASE_PACMAN_PACKAGES[@]}")
-AUR_PACKAGES=(
-  "${BASE_AUR_PACKAGES[@]}" # ai-memory-bin, rtk-bin
-)
+AUR_PACKAGES=("${BASE_AUR_PACKAGES[@]}")
 
 DOTFILES_DIRS=("${BASE_DOTFILES_DIRS[@]}")
 
@@ -44,5 +42,4 @@ EOF
 
   log_info "Perfil WSL configurado para desenvolvimento!"
   log_warn "Execute 'wsl --shutdown' no PowerShell e reabra o WSL para aplicar o /etc/wsl.conf"
-  log_warn "Depois do reinício, rode 'sudo /usr/local/bin/ai-agents-refresh --restart' para subir o serviço do ai-memory (systemd)"
 }

@@ -12,10 +12,8 @@ Por padrão o instalador é **interativo**: basta rodar o script e escolher as o
 
 Caso você instale o Arch Linux utilizando o instalador oficial **`archinstall`**, siga estas orientações para garantir uma base limpa:
 
-- **Type / Profile:** Escolha **`Minimal`** (Hyprland, Sway ou Noctalia via este script).
-- **Network Configuration (Rede) — ⚠️ MUITO IMPORTANTE:**
-  - Escolha uma instalação **minimalista** de rede. O script usa **`iwd` + `impala`** para Wi‑Fi (o próprio `iwd` faz o DHCP) e **`systemd-resolved`** só para DNS, e desativa o `NetworkManager` (o `systemd-networkd` só fica ativo para o DHCP do cabo, quando a conexão durante a instalação é cabeada).
-  - ❌ **NUNCA escolha _"Copy ISO configuration"_**: essa opção copia as regras temporárias do `systemd-networkd` da ISO, causando conflitos crônicos de sysctl, DNS e disputa de interface.
+- **Type / Profile:** Escolha **`Minimal`** (Hyprland ou Noctalia via este script).
+- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. O script não troca nem desativa o gerenciador instalado. Os perfis gráficos instalam o Impala, que controla o daemon `iwd`; o upstream recomenda desativar NetworkManager e `wpa_supplicant` para evitar conflito. Com o backend padrão do NetworkManager, instalar Impala não basta para usá-lo. O backend iwd do NetworkManager existe, mas é experimental; este script não o ativa. [Impala: requisitos](https://github.com/pythops/impala#-prerequisites) · [ArchWiki: NetworkManager](https://wiki.archlinux.org/title/NetworkManager).
 - **Audio Server:** Pode deixar em branco; o script instala e habilita **PipeWire + WirePlumber** de forma explícita.
 - **Driver Gráfico:** Escolha o driver correspondente ao seu hardware (ex: `AMD / ATI (open-source)`, `Intel` ou `Nvidia`).
 - **Additional Packages:** Adicione pelo menos **`git`** e **`curl`**.
@@ -44,18 +42,17 @@ Simular sem alterar nada (mostra perfil e lista de pacotes):
 
 | Flag | Efeito |
 | --- | --- |
-| `-p, --profile NOME` | `hyprland`, `hyprland-noctalia`, `sway` ou `wsl` |
-| `-y, --yes` | Não pergunta nada, aceita os padrões (exige `--profile`) |
+| `-p, --profile NOME` | `hyprland`, `hyprland-noctalia` ou `wsl` |
+| `-y, --yes` | Não pergunta nada; Chaotic AUR, gaming e autologin ficam desligados (exige `--profile`) |
 | `--dry-run` | Mostra o plano e sai |
 | `--[no-]chaotic` | Chaotic AUR |
 | `--[no-]gaming` | Setup de jogos (a GPU é detectada: AMD, Intel ou NVIDIA) |
-| `--[no-]mirrors` | Otimizar mirrors com `reflector` |
-| `--[no-]autologin` | Greeter com/sem login automático |
+| `--[no-]autologin` | Greeter com/sem login automático (desligado por padrão) |
 | `--[no-]git` | Configuração do Git |
 
 Exemplo não interativo: `GIT_USER_NAME="Fulano" GIT_USER_EMAIL=f@x.com ./install.sh -y -p hyprland --no-gaming`
 
-Variáveis de ambiente opcionais: `DOTFILES_REPO`, `DOTFILES_DIR`, `POST_INSTALL_LOCALE` (padrão `pt_BR.UTF-8`), `POST_INSTALL_TIMEZONE` (padrão `America/Sao_Paulo`), `POST_INSTALL_REGDOM` (padrão `BR`), `POST_INSTALL_MIRROR_COUNTRIES`, `POST_INSTALL_WIRED_NETWORKD`, `GIT_USER_NAME`, `GIT_USER_EMAIL`, `POST_INSTALL_LOGFILE`.
+Variáveis de ambiente opcionais: `DOTFILES_REPO`, `DOTFILES_DIR`, `POST_INSTALL_LOCALE` (padrão `pt_BR.UTF-8`), `POST_INSTALL_TIMEZONE` (padrão `America/Sao_Paulo`), `GIT_USER_NAME`, `GIT_USER_EMAIL`, `POST_INSTALL_LOGFILE`.
 
 ---
 
@@ -67,12 +64,9 @@ Ao rodar `./install.sh`, o script:
 2. Abre um menu interativo para você selecionar o seu ambiente:
    - **Hyprland**: Hyprland + Waybar + Walker + Regreet + Catppuccin
    - **Hyprland (Noctalia)**: Hyprland integrado com a suíte Noctalia Shell
-   - **Sway**: Sway WM + Waybar + Walker + Regreet
    - **Arch WSL**: Ambiente Arch WSL focado em ferramentas de desenvolvimento CLI
-3. Nos perfis **window manager** (`Hyprland`, `Hyprland (Noctalia)` e `Sway`), o script:
-   - Instala **`iwd`**, **`impala`** e `wireless-regdb` (e define o regdomain, padrão `BR`).
-   - Masca o **`NetworkManager`** e habilita `iwd` (puro) e `systemd-resolved` (DNS, que o `iwd` usa por padrão). Cabo: o `iwd` não cuida de ethernet, então com `POST_INSTALL_WIRED_NETWORKD=auto` (padrão) o DHCP cabeado via `systemd-networkd` é mantido se a rota padrão da instalação passa por uma interface cabeada; use `true` ou `false` para forçar. **A troca de rede só vale a partir do próximo boot**, e é feita por último para não interromper downloads.
-   - Aplica ajustes para tentar desativar o **power save do Wi‑Fi** (o tweak do `iwlwifi` só se houver placa Intel).
+3. Nos perfis **window manager** (`Hyprland` e `Hyprland (Noctalia)`), o script:
+   - Instala o **Impala** como cliente de `iwd`, sem alterar o gerenciador de rede ativo.
    - Configura o **UFW** (`deny incoming` / `allow outgoing`, SSH só se o `sshd` estiver habilitado) e habilita o `ufw.service` para persistir no boot.
    - Habilita o **Bluetooth** (`bluetooth.service`) sem iniciar o applet do Blueman junto com a sessão.
    - Habilita o **PipeWire/WirePlumber** para áudio.
@@ -81,18 +75,12 @@ Ao rodar `./install.sh`, o script:
    - Se deseja habilitar o **Chaotic AUR** (binários pré-compilados do AUR).
    - Se deseja instalar o setup de **Jogos** (Steam nativo via Pacman + Multilib, Vulkan Radeon, Lutris, GameMode, LACT, GOverlay).
    - Se deseja configurar o seu **perfil do Git** (Nome, E-mail e Delta pager).
-   - Se deseja otimizar os **mirrors** com `reflector` e (nos perfis com greeter) o **login automático**.
+   - (Nos perfis com greeter) se deseja habilitar o **login automático**.
 
 5. Mostra uma caixa de confirmação estilizada antes de iniciar o processo.
 6. Cria os diretórios XDG `~/Downloads`, `~/Documentos`, `~/Imagens`, `~/Músicas`, `~/Vídeos` e `~/Projetos` e, nos perfis gráficos, os adiciona como bookmarks do **Nautilus**.
-7. Configura os agentes de IA instalados com **ai-memory** (memória de longo prazo) e **RTK** (otimização de comandos), incluindo Codex, OpenCode, Cursor, Copilot CLI, Antigravity CLI, Gemini CLI e Claude Code quando presentes, e registra o MCP do ai-memory no **Zed** (`ai-memory install-mcp --client zed`; o Zed só tem MCP, sem hooks de captura). A instalação e os hooks do pacman usam o **mesmo script** (`/usr/local/bin/ai-agents-refresh`), então a detecção dos agentes é idêntica nos dois casos.
-8. Instala dois hooks do pacman:
-   - `ai-agents-refresh.hook` (pós-transação): roda quando um agente, o **RTK** ou o **Zed** é **instalado pela primeira vez** (integra ai-memory + RTK a ele; no Zed, só o MCP) e quando `ai-memory` ou `opencode` são instalados/atualizados. Se o `ai-memory` foi atualizado, o serviço de usuário é reiniciado (o binário novo aplica as migrações do banco); quando só o `ai-memory` está na transação, o RTK não é reaplicado. Roda ~45 s depois da transação (via `systemd-run`) e loga em `/var/log/ai-agents-refresh.log`.
-   - `ai-memory-backup.hook` (pré-transação): faz backup do ai-memory antes de atualizá-lo, em `~/.local/share/ai-memory-backups/` (mantém os 5 mais recentes). As migrações do banco só andam para frente: um binário antigo não abre dados já migrados.
-
-   **Por que upgrades de agentes/RTK não disparam refresh:** os hooks gravados nos agentes são comandos nativos (`rtk hook claude`, `ai-memory hook --event ...`) que chamam o binário instalado, então atualizar o binário já basta. O refresh só é necessário quando o ai-memory é atualizado, quando um agente (ou o RTK) é instalado ou quando o OpenCode muda de versão (o ai-memory escolhe o plugin V1/V2 no setup; o plugin do RTK exige OpenCode 1.18.29+). Se um upgrade do RTK mudar o formato do que ele grava nos agentes, rode `sudo /usr/local/bin/ai-agents-refresh` manualmente.
-9. Aplica higiene/manutenção do sistema: limita o cache do pacman (`paccache`), limita o journal a 500 MB. Não configura swap/zram nem `fstrim.timer`.
-10. Ajusta o `pacman.conf` (`Color`, `ILoveCandy`, `ParallelDownloads = 10`) e o `makepkg.conf` (`MAKEFLAGS=-j$(nproc)`).
+7. Aplica higiene/manutenção do sistema: limita o cache do pacman (`paccache`), limita o journal a 500 MB. Não configura swap/zram nem `fstrim.timer`.
+8. Ajusta o `pacman.conf` (`Color`, `ILoveCandy`, `ParallelDownloads = 10`) e o `makepkg.conf` (`MAKEFLAGS=-j$(nproc)`).
 
 ### Comportamento e segurança
 
@@ -100,20 +88,8 @@ Ao rodar `./install.sh`, o script:
 - **Pode rodar de novo**: arquivos de `/etc` só são reescritos se o conteúdo mudou, sempre com backup `*.bak.<data>`.
 - **Dotfiles**: o `stow` **nunca usa `--adopt`**. Se um arquivo existente conflita, ele é movido para `*.bak.<data>` e o link é criado; o repositório de dotfiles não é modificado.
 - **AUR**: os pacotes são instalados com `--noconfirm` (PKGBUILDs não são revisados) e pacotes `-git` compilam o HEAD do upstream.
-- **Autologin**: o `initial_session` do greetd entra sem senha — só recomendado com disco criptografado. Nele o `gnome-keyring` não é destravado (só no login pelo regreet). Use `--no-autologin` para desativar.
+- **Autologin**: vem desligado por padrão. O `initial_session` do greetd entra sem senha; evite habilitar em máquinas compartilhadas ou sem criptografia de disco. O `gnome-keyring` não é destravado automaticamente.
 - **Log**: `~/post-install-*.log` contém as mensagens do script **e** a saída do pacman/yay.
-
-### Se o Wi‑Fi não conectar depois do reboot
-
-```bash
-impala                 # TUI do iwd
-iwctl station wlan0 connect "NOME_DA_REDE"
-systemctl status iwd systemd-resolved
-```
-
-Para voltar ao NetworkManager: `sudo systemctl unmask NetworkManager && sudo systemctl enable --now NetworkManager` (e desabilite o `iwd`).
-
-> 💡 **ai-memory + RTK:** os pacotes `ai-memory-bin` e `rtk-bin` vêm do AUR. O `ai-memory` roda como serviço de usuário (`ai-memory.service`) em `127.0.0.1:49374`; o `rtk` é configurado globalmente para cada agente detectado. Para reaplicar as integrações manualmente (ex.: depois de instalar um agente fora do pacman), rode `sudo /usr/local/bin/ai-agents-refresh` (ou `sudo /usr/local/bin/ai-agents-refresh --restart` para reiniciar o serviço antes). Se o WSL ainda não estiver com systemd (o `/etc/wsl.conf` só vale após `wsl --shutdown`), o setup do ai-memory roda com `--no-service`; depois do reinício rode `sudo /usr/local/bin/ai-agents-refresh --restart` para subir o serviço. Os hooks gravam o caminho absoluto do binário: se houver um `ai-memory` em `~/.local/bin` sombreando o do pacote (`/usr/bin`), o refresh avisa no log. Se o `~/.claude` (ou similar) ou o `~/.config/zed/settings.json` vier dos seus dotfiles via `stow`, o setup escreve através do symlink e o repositório de dotfiles fica com alterações pendentes.
 
 ---
 
@@ -185,19 +161,15 @@ post-install-setup/
 ├── lib/                           # Módulos reutilizáveis (Core)
 │   ├── log.sh                     # Cores ANSI, logging e sumário final
 │   ├── checks.sh                  # Validação de Arch, root, rede, disco, dependências, gum e sudo keepalive
-│   ├── packages.sh                # Pacman, Yay, Chaotic-AUR, mirrors, pacman.conf/makepkg.conf
-│   ├── network.sh                 # iwd, systemd-resolved, regdomain, power save do Wi‑Fi e UFW
-│   ├── system.sh                  # Locale, dotfiles (stow), Docker, Fish, Git, Bluetooth, áudio, manutenção, agentes de IA, Greeter, Gaming, XDG/Bookmarks
-│   ├── ai-agents-refresh.sh       # Script que integra ai-memory/RTK (usado no install e nos hooks)
-│   ├── ai-agents-refresh.hook     # Hook do pacman (pós-transação)
-│   └── ai-memory-backup.hook      # Hook do pacman (backup pré-upgrade do ai-memory)
+│   ├── packages.sh                # Pacman, Yay, Chaotic-AUR, pacman.conf/makepkg.conf
+│   ├── network.sh                 # UFW
+│   └── system.sh                  # Locale, dotfiles (stow), Docker, Fish, Git, Bluetooth, áudio, manutenção, Greeter, Gaming, XDG/Bookmarks
 ├── profiles/                      # Definições de pacotes por ambiente
 │   ├── base.env                   # Pacotes CLI universais
 │   ├── desktop.env                # Pacotes GUI compartilhados
 │   ├── wayland-wm.env             # Stack compartilhado de WMs Wayland (Fcitx, Foot, Walker, etc.)
 │   ├── hyprland.sh                # Perfil Hyprland padrão
 │   ├── hyprland-noctalia.sh       # Perfil Hyprland com Noctalia
-│   ├── sway.sh                    # Perfil Sway WM
 │   └── wsl.sh                     # Perfil Arch WSL
 ├── config/                        # Arquivos de configuração estáticos
 │   └── greeter/                   # Configs de login (Greetd / ReGreet); @USER@ é substituído pelo seu usuário

@@ -46,7 +46,6 @@ AUR_PACKAGES=(
 
 DOTFILES_DIRS=(
   "foot"
-  "fish"
   "zed"
   "hypr"
   "swaync"
