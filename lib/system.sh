@@ -123,7 +123,9 @@ setup_dotfiles() {
     stow_target="$HOME"
     stow_package="$dir"
     case "$dir" in
-      agents | opencode | starship)
+      agents | opencode | scripts | starship)
+        # Keep mutable XDG directories (especially applications and icons) real;
+        # link only the files managed by dotfiles so installers cannot write into the repo.
         stow_options+=(--no-folding)
         ;;
     esac
@@ -168,6 +170,20 @@ setup_dotfiles() {
       FAILED_STEPS+=("stow:$dir")
     fi
   done
+
+  # Expose the shared instructions at each harness's global discovery path.
+  local shared_agents="$HOME/.agents/AGENTS.md"
+  if [[ -f "$shared_agents" ]]; then
+    mkdir -p "$HOME/.config/opencode" "$HOME/.codex"
+    if [[ ! -e "$HOME/.config/opencode/AGENTS.md" && ! -L "$HOME/.config/opencode/AGENTS.md" ]]; then
+      ln -s "$shared_agents" "$HOME/.config/opencode/AGENTS.md"
+    fi
+    if [[ ! -e "$HOME/.codex/AGENTS.md" && ! -L "$HOME/.codex/AGENTS.md" ]]; then
+      printf '@%s\n' "$shared_agents" > "$HOME/.codex/AGENTS.md"
+    elif [[ -f "$HOME/.codex/AGENTS.md" ]] && ! grep -Fqx "@$shared_agents" "$HOME/.codex/AGENTS.md"; then
+      printf '\n@%s\n' "$shared_agents" >> "$HOME/.codex/AGENTS.md"
+    fi
+  fi
 }
 
 setup_docker() {
