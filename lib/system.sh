@@ -248,7 +248,7 @@ setup_git() {
 }
 
 setup_gsettings() {
-  local term_app="${1:-footclient}"
+  local term_app="$1"
   log_step "Configurando Gsettings padrão..."
 
   if ! command -v gsettings &>/dev/null; then
@@ -262,6 +262,32 @@ setup_gsettings() {
   gsettings set com.github.stunkymonkey.nautilus-open-any-terminal terminal "$term_app" 2>/dev/null || true
 
   log_info "Gsettings configurado!"
+}
+
+# Return the command name of the first terminal configured for xdg-terminal-exec.
+# Stow links the dotfiles' list into ~/.config before profile_post_install runs.
+xdg_terminal_exec_first() {
+  local terminals_file="${XDG_CONFIG_HOME:-$HOME/.config}/xdg-terminals.list"
+  local terminal
+
+  [[ -r "$terminals_file" ]] || return 1
+
+  terminal="$(awk '
+    {
+      sub(/\r$/, "")
+      sub(/[[:space:]]*#.*/, "")
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+      if (length($0)) {
+        sub(/^.*\//, "")
+        sub(/\.desktop$/, "")
+        print
+        exit
+      }
+    }
+  ' "$terminals_file")"
+
+  [[ -n "$terminal" ]] || return 1
+  printf '%s\n' "$terminal"
 }
 
 setup_mime_associations() {
@@ -503,7 +529,14 @@ setup_maintenance() {
 }
 
 default_wayland_post_install() {
-  setup_gsettings "footclient"
+  local term_app
+  if term_app="$(xdg_terminal_exec_first)"; then
+    setup_gsettings "$term_app"
+  else
+    log_warn "Não achei um terminal padrão em ~/.config/xdg-terminals.list; GSettings do terminal foi ignorado."
+    FAILED_STEPS+=("gsettings:xdg-terminal-exec")
+  fi
+
   setup_mime_associations "helium.desktop" "org.gnome.TextEditor.desktop" "org.gnome.Loupe.desktop"
 
   if [[ -f "$HOME/.local/scripts/font-set.py" ]] && command -v python3 &>/dev/null; then
