@@ -106,7 +106,9 @@ setup_dotfiles() {
 
   log_step "Aplicando stow nos dotfiles selecionados..."
 
-  local dir out conflicts target stamp
+  local dir out conflicts target target_path stamp
+  local stow_dir stow_target stow_package
+  local -a stow_options=()
   stamp="$(date +%Y%m%d-%H%M%S)"
 
   for dir in "${dotfiles_dirs[@]}"; do
@@ -116,7 +118,28 @@ setup_dotfiles() {
       continue
     fi
 
-    if out=$(stow -d "$dotfiles_dir" -t "$HOME" -R "$dir" 2>&1); then
+    stow_options=()
+    stow_dir="$dotfiles_dir"
+    stow_target="$HOME"
+    stow_package="$dir"
+    case "$dir" in
+      agents | opencode | starship)
+        stow_options+=(--no-folding)
+        ;;
+    esac
+    if [[ "$dir" == "opencode" ]]; then
+      # This is machine-local runtime state, not a portable dotfile.
+      stow_options+=(--ignore='service\.json$')
+    fi
+
+    if [[ "$dir" == "starship" ]]; then
+      # The module stores its config under .config/starship; expose it at the
+      # standard ~/.config/starship.toml path Starship reads by default.
+      stow_dir="$dotfiles_dir/starship/.config"
+      stow_target="$HOME/.config"
+    fi
+
+    if out=$(stow "${stow_options[@]}" -d "$stow_dir" -t "$stow_target" -R "$stow_package" 2>&1); then
       log_info "  ✓ $dir"
       continue
     fi
@@ -131,13 +154,14 @@ setup_dotfiles() {
     fi
 
     while IFS= read -r target; do
-      if [[ -n "$target" ]] && { [[ -e "$HOME/$target" ]] || [[ -L "$HOME/$target" ]]; }; then
-        mv "$HOME/$target" "$HOME/$target.bak.$stamp"
-        log_info "    backup: ~/$target -> ~/$target.bak.$stamp"
+      target_path="$stow_target/$target"
+      if [[ -n "$target" ]] && { [[ -e "$target_path" ]] || [[ -L "$target_path" ]]; }; then
+        mv "$target_path" "$target_path.bak.$stamp"
+        log_info "    backup: $target_path -> $target_path.bak.$stamp"
       fi
     done <<<"$conflicts"
 
-    if out=$(stow -d "$dotfiles_dir" -t "$HOME" -R "$dir" 2>&1); then
+    if out=$(stow "${stow_options[@]}" -d "$stow_dir" -t "$stow_target" -R "$stow_package" 2>&1); then
       log_info "  ✓ $dir (conflitos salvos como .bak.$stamp)"
     else
       log_warn "  ✗ $dir: $out"

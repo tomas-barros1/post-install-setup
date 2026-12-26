@@ -79,8 +79,9 @@ Ao rodar `./install.sh`, o script:
 
 5. Mostra uma caixa de confirmação estilizada antes de iniciar o processo.
 6. Cria os diretórios XDG `~/Downloads`, `~/Documentos`, `~/Imagens`, `~/Músicas`, `~/Vídeos` e `~/Projetos` e, nos perfis gráficos, os adiciona como bookmarks do **Nautilus**.
-7. Aplica higiene/manutenção do sistema: limita o cache do pacman (`paccache`), limita o journal a 500 MB. Não configura swap/zram nem `fstrim.timer`.
-8. Ajusta o `pacman.conf` (`Color`, `ILoveCandy`, `ParallelDownloads = 10`) e o `makepkg.conf` (`MAKEFLAGS=-j$(nproc)`).
+7. Aplica Stow aos dotfiles base, incluindo `agents`, `opencode` e `starship`. `agents`, `opencode` e `starship` usam `--no-folding`; `opencode/service.json` fica fora por ser estado local.
+8. Aplica higiene/manutenção do sistema: limita o cache do pacman (`paccache`), limita o journal a 500 MB. Não configura swap/zram nem `fstrim.timer`.
+9. Ajusta o `pacman.conf` (`Color`, `ILoveCandy`, `ParallelDownloads = 10`) e o `makepkg.conf` (`MAKEFLAGS=-j$(nproc)`).
 
 ### Comportamento e segurança
 
