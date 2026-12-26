@@ -13,7 +13,7 @@ Por padrão o instalador é **interativo**: basta rodar o script e escolher as o
 Caso você instale o Arch Linux utilizando o instalador oficial **`archinstall`**, siga estas orientações para garantir uma base limpa:
 
 - **Type / Profile:** Escolha **`Minimal`** (Hyprland ou Noctalia via este script).
-- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. O script não troca nem desativa o gerenciador instalado. Os perfis gráficos instalam o Impala, que controla o daemon `iwd`; o upstream recomenda desativar NetworkManager e `wpa_supplicant` para evitar conflito. Com o backend padrão do NetworkManager, instalar Impala não basta para usá-lo. O backend iwd do NetworkManager existe, mas é experimental; este script não o ativa. [Impala: requisitos](https://github.com/pythops/impala#-prerequisites) · [ArchWiki: NetworkManager](https://wiki.archlinux.org/title/NetworkManager).
+- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. O script mantém o gerenciador instalado. Os perfis gráficos instalam o `network-manager-applet` (`nm-applet`), que funciona com NetworkManager e aparece no tray do Waybar.
 - **Audio Server:** Pode deixar em branco; o script instala e habilita **PipeWire + WirePlumber** de forma explícita.
 - **Driver Gráfico:** Escolha o driver correspondente ao seu hardware (ex: `AMD / ATI (open-source)`, `Intel` ou `Nvidia`).
 - **Additional Packages:** Adicione pelo menos **`git`** e **`curl`**.
@@ -66,7 +66,7 @@ Ao rodar `./install.sh`, o script:
    - **Hyprland (Noctalia)**: Hyprland integrado com a suíte Noctalia Shell
    - **Arch WSL**: Ambiente Arch WSL focado em ferramentas de desenvolvimento CLI
 3. Nos perfis **window manager** (`Hyprland` e `Hyprland (Noctalia)`), o script:
-   - Instala o **Impala** como cliente de `iwd`, sem alterar o gerenciador de rede ativo.
+   - Instala o applet do **NetworkManager** (`nm-applet`) para gerenciar conexões pelo tray.
    - Configura o **UFW** (`deny incoming` / `allow outgoing`, SSH só se o `sshd` estiver habilitado) e habilita o `ufw.service` para persistir no boot.
    - Habilita o **Bluetooth** (`bluetooth.service`) sem iniciar o applet do Blueman junto com a sessão.
    - Habilita o **PipeWire/WirePlumber** para áudio.
