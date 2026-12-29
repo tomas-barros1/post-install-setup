@@ -102,12 +102,11 @@ setup_dotfiles() {
   fi
 
   # Cria ~/.local como diretório real (evita que o stow faça symlink da pasta inteira)
-  mkdir -p "$HOME/.local"
+  mkdir -p "$HOME/.config" "$HOME/.local/share"
 
   log_step "Aplicando stow nos dotfiles selecionados..."
 
   local dir out conflicts target target_path stamp
-  local stow_dir stow_target stow_package
   local -a stow_options=()
   stamp="$(date +%Y%m%d-%H%M%S)"
 
@@ -119,11 +118,8 @@ setup_dotfiles() {
     fi
 
     stow_options=()
-    stow_dir="$dotfiles_dir"
-    stow_target="$HOME"
-    stow_package="$dir"
     case "$dir" in
-      agents | opencode | scripts | starship)
+      agents | fish | opencode | scripts | starship)
         # Keep mutable XDG directories (especially applications and icons) real;
         # link only the files managed by dotfiles so installers cannot write into the repo.
         stow_options+=(--no-folding)
@@ -134,14 +130,7 @@ setup_dotfiles() {
       stow_options+=(--ignore='service\.json$')
     fi
 
-    if [[ "$dir" == "starship" ]]; then
-      # The module stores its config under .config/starship; expose it at the
-      # standard ~/.config/starship.toml path Starship reads by default.
-      stow_dir="$dotfiles_dir/starship/.config"
-      stow_target="$HOME/.config"
-    fi
-
-    if out=$(stow "${stow_options[@]}" -d "$stow_dir" -t "$stow_target" -R "$stow_package" 2>&1); then
+    if out=$(stow "${stow_options[@]}" -d "$dotfiles_dir" -t "$HOME" -R "$dir" 2>&1); then
       log_info "  ✓ $dir"
       continue
     fi
@@ -156,14 +145,14 @@ setup_dotfiles() {
     fi
 
     while IFS= read -r target; do
-      target_path="$stow_target/$target"
+      target_path="$HOME/$target"
       if [[ -n "$target" ]] && { [[ -e "$target_path" ]] || [[ -L "$target_path" ]]; }; then
         mv "$target_path" "$target_path.bak.$stamp"
         log_info "    backup: $target_path -> $target_path.bak.$stamp"
       fi
     done <<<"$conflicts"
 
-    if out=$(stow "${stow_options[@]}" -d "$stow_dir" -t "$stow_target" -R "$stow_package" 2>&1); then
+    if out=$(stow "${stow_options[@]}" -d "$dotfiles_dir" -t "$HOME" -R "$dir" 2>&1); then
       log_info "  ✓ $dir (conflitos salvos como .bak.$stamp)"
     else
       log_warn "  ✗ $dir: $out"
@@ -179,9 +168,9 @@ setup_dotfiles() {
       ln -s "$shared_agents" "$HOME/.config/opencode/AGENTS.md"
     fi
     if [[ ! -e "$HOME/.codex/AGENTS.md" && ! -L "$HOME/.codex/AGENTS.md" ]]; then
-      printf '@%s\n' "$shared_agents" > "$HOME/.codex/AGENTS.md"
+      printf '@%s\n' "$shared_agents" >"$HOME/.codex/AGENTS.md"
     elif [[ -f "$HOME/.codex/AGENTS.md" ]] && ! grep -Fqx "@$shared_agents" "$HOME/.codex/AGENTS.md"; then
-      printf '\n@%s\n' "$shared_agents" >> "$HOME/.codex/AGENTS.md"
+      printf '\n@%s\n' "$shared_agents" >>"$HOME/.codex/AGENTS.md"
     fi
   fi
 }
@@ -590,7 +579,7 @@ setup_greeter() {
   local greeter_type="${1:-hyprland}" # hyprland
   local config_root="$REPO_ROOT/config/greeter/$greeter_type"
   local dest_dir="/etc/greetd"
-  local autologin="${GREETER_AUTOLOGIN:-true}"
+  local autologin="${GREETER_AUTOLOGIN:-false}"
 
   log_step "Configurando greetd greeter ($greeter_type)..."
 
@@ -683,7 +672,10 @@ setup_gaming() {
   gpu="$(detect_gpu_vendor)"
   log_info "GPU detectada: $gpu"
 
-  local gaming_pacman_pkgs=("gamemode" "steam" "lib32-pipewire" "goverlay" "lutris")
+  local gaming_pacman_pkgs=(
+    "gamemode" "lib32-gamemode" "mangohud" "lib32-mangohud"
+    "steam" "lib32-pipewire" "goverlay" "lutris"
+  )
   case "$gpu" in
     amd) gaming_pacman_pkgs+=("vulkan-radeon" "lib32-vulkan-radeon" "lact") ;;
     intel) gaming_pacman_pkgs+=("vulkan-intel" "lib32-vulkan-intel") ;;
@@ -703,6 +695,12 @@ setup_gaming() {
         FAILED_STEPS+=("gaming:$pkg")
       fi
     done
+  fi
+
+  # O grupo gamemode permite ao daemon ajustar o governor da CPU
+  if getent group gamemode >/dev/null && ! sudo usermod -aG gamemode "$USER"; then
+    log_warn "Falha ao adicionar o usuário ao grupo gamemode"
+    FAILED_STEPS+=("gaming:gamemode-group")
   fi
 
   log_step "Instalando ProtonUp-Qt via AUR/Chaotic-AUR..."

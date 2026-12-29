@@ -375,8 +375,9 @@ main() {
     run_step profile-post-install profile_post_install
   fi
 
-  # 17. Bluetooth, áudio e firewall (somente perfis desktop)
+  # 17. Rede, Bluetooth, áudio e firewall (somente perfis desktop)
   if [[ "${HAS_DESKTOP_MODULES:-false}" == "true" ]]; then
+    run_step network setup_networkmanager
     run_step bluetooth setup_bluetooth
     run_step audio setup_audio
     run_step firewall setup_firewall

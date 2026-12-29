@@ -19,6 +19,10 @@ EXTRA_PACMAN_PACKAGES=(
   "hyprsunset"
   "hypridle"
   "hyprlock"
+
+  # Usados pelos dotfiles (atalho Super+Shift+S e notify-send)
+  "systemctl-tui"
+  "libnotify"
 )
 
 EXTRA_AUR_PACKAGES=(
@@ -35,7 +39,6 @@ PACMAN_PACKAGES=(
 )
 
 AUR_PACKAGES=(
-  "${BASE_AUR_PACKAGES[@]}"
   "${BASE_WAYLAND_AUR_PACKAGES[@]}"
   "${DESKTOP_AUR_PACKAGES[@]}"
   "${WAYLAND_WM_AUR_PACKAGES[@]}"
@@ -45,17 +48,15 @@ AUR_PACKAGES=(
 )
 
 DOTFILES_DIRS=(
+  "${BASE_DOTFILES_DIRS[@]}"
   "foot"
   "zed"
   "hypr"
   "swaync"
   "waybar-hyprland"
   "walker"
-  "astro-nvim"
-  "tmux"
-  "scripts"
-  "btop"
   "xdg-terminals"
+  "waypaper"
 )
 
 HAS_GREETER="hyprland"

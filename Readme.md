@@ -13,7 +13,7 @@ Por padrão o instalador é **interativo**: basta rodar o script e escolher as o
 Caso você instale o Arch Linux utilizando o instalador oficial **`archinstall`**, siga estas orientações para garantir uma base limpa:
 
 - **Type / Profile:** Escolha **`Minimal`** (Hyprland ou Noctalia via este script).
-- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. Os perfis gráficos mantêm NetworkManager e instalam `wlctl-bin` (AUR), um TUI para Wi‑Fi, Ethernet e VPN que usa o NetworkManager. Ele precisa do serviço NetworkManager ativo. [wlctl](https://github.com/aashish-thapa/wlctl).
+- **Network Configuration (Rede):** configure a rede no `archinstall` como preferir. Os perfis gráficos instalam e habilitam o NetworkManager (desabilitando `iwd`/`systemd-networkd` a partir do próximo boot, então pode ser preciso reconectar o Wi‑Fi) e instalam `wlctl-bin` (AUR), um TUI para Wi‑Fi, Ethernet e VPN que usa o NetworkManager. Ele precisa do serviço NetworkManager ativo. [wlctl](https://github.com/aashish-thapa/wlctl).
 - **Audio Server:** Pode deixar em branco; o script instala e habilita **PipeWire + WirePlumber** de forma explícita.
 - **Driver Gráfico:** Escolha o driver correspondente ao seu hardware (ex: `AMD / ATI (open-source)`, `Intel` ou `Nvidia`).
 - **Additional Packages:** Adicione pelo menos **`git`** e **`curl`**.
@@ -79,7 +79,7 @@ Ao rodar `./install.sh`, o script:
 
 5. Mostra uma caixa de confirmação estilizada antes de iniciar o processo.
 6. Cria os diretórios XDG `~/Downloads`, `~/Documentos`, `~/Imagens`, `~/Músicas`, `~/Vídeos` e `~/Projetos` e, nos perfis gráficos, os adiciona como bookmarks do **Nautilus**.
-7. Aplica Stow aos dotfiles base, incluindo `agents`, `opencode`, `scripts` e `starship`. Esses módulos usam `--no-folding` para manter os diretórios graváveis do usuário fora do repositório; em `scripts`, atalhos e ícones são vinculados individualmente para que instaladores não gravem dentro dos dotfiles. As instruções compartilhadas de `agents` são expostas nos caminhos globais do OpenCode e do Codex. `opencode/service.json` fica fora por ser estado local.
+7. Aplica Stow aos dotfiles base (em todos os perfis), incluindo `agents`, `fish`, `opencode`, `scripts` e `starship`. Esses módulos usam `--no-folding` para manter os diretórios graváveis do usuário fora do repositório; em `scripts`, atalhos e ícones são vinculados individualmente para que instaladores não gravem dentro dos dotfiles. As instruções compartilhadas de `agents` são expostas nos caminhos globais do OpenCode e do Codex. `opencode/service.json` fica fora por ser estado local.
 8. Aplica higiene/manutenção do sistema: limita o cache do pacman (`paccache`), limita o journal a 500 MB. Não configura swap/zram nem `fstrim.timer`.
 9. Ajusta o `pacman.conf` (`Color`, `ILoveCandy`, `ParallelDownloads = 10`) e o `makepkg.conf` (`MAKEFLAGS=-j$(nproc)`).
 

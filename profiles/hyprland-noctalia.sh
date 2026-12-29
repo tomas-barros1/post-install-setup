@@ -29,7 +29,6 @@ PACMAN_PACKAGES=(
 )
 
 AUR_PACKAGES=(
-  "${BASE_AUR_PACKAGES[@]}"
   "${BASE_WAYLAND_AUR_PACKAGES[@]}"
   "${DESKTOP_AUR_PACKAGES[@]}"
   "${WAYLAND_WM_AUR_PACKAGES[@]}"
@@ -37,14 +36,11 @@ AUR_PACKAGES=(
 )
 
 DOTFILES_DIRS=(
+  "${BASE_DOTFILES_DIRS[@]}"
   "foot"
   "zed"
   "hyprland-noctalia"
   "noctalia-shell"
-  "astro-nvim"
-  "tmux"
-  "scripts"
-  "btop"
   "xdg-terminals"
 )
 

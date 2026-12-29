@@ -1,5 +1,31 @@
 #!/bin/bash
 
+# O wlctl depende do NetworkManager. A troca vale a partir do próximo boot (sem
+# --now), para não derrubar a conexão usada pela instalação.
+setup_networkmanager() {
+  log_step "Habilitando NetworkManager..."
+
+  if ! sudo systemctl enable NetworkManager.service &>/dev/null; then
+    log_warn "Falha ao habilitar NetworkManager.service"
+    FAILED_STEPS+=("network:networkmanager")
+    return 1
+  fi
+
+  # Dois gerenciadores de rede disputam a interface
+  local unit
+  for unit in iwd.service systemd-networkd.service; do
+    if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+      if sudo systemctl disable "$unit" &>/dev/null; then
+        log_warn "  $unit desabilitado; após o reboot, reconecte o Wi-Fi com 'wlctl'"
+      else
+        FAILED_STEPS+=("network:disable-$unit")
+      fi
+    fi
+  done
+
+  log_info "  ✓ NetworkManager habilitado"
+}
+
 setup_firewall() {
   log_step "Configurando firewall (UFW)..."
 
