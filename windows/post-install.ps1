@@ -1,6 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
-    Pós-instalação do Windows (winget + Chocolatey + tweaks), com configuração interativa do Git e dotfiles.
+    Pós-instalação do Windows (winget + Chocolatey + tweaks), e aplicação dos dotfiles, sem perguntas.
+
+.DESCRIPTION
+    Rode num PowerShell NORMAL (sem admin). O script tem duas fases:
+      1. Admin: abre uma segunda janela elevada (um único UAC) para o que é instalado na máquina.
+      2. Usuário: continua sem elevação para apps que recusam admin (ex.: Spotify), Scoop, Git e dotfiles.
 
 .PARAMETER InstallWsl
     Habilita o WSL2 e instala o Arch Linux (wsl --install archlinux).
@@ -22,24 +27,29 @@ param(
     [switch]$SkipUpgrade,
     [string]$GitUserName,
     [string]$GitUserEmail,
-    [string]$DotfilesPath = "$env:USERPROFILE\Desktop\dotfiles",
-    [string]$DotfilesRepoUrl,
-    [string[]]$PowerShellModules = @('PSReadLine', 'PSFzf'),
-    [string]$NeovimConfigPath = "$env:USERPROFILE\Desktop\astro-nvim\.config\nvim"
+    [string]$DotfilesPath = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'dotfiles'),
+    [string]$DotfilesRepoUrl = 'https://github.com/tomas-barros1/dotfiles',
+    [string[]]$PowerShellModules = @('PSReadLine', 'PSFzf', 'CompletionPredictor'),
+
+    # Uso interno: o próprio script se reabre elevado com estes parâmetros
+    [switch]$AdminPhase,
+    [string]$FailureFile
 )
 
 $logFile = "$env:USERPROFILE\postinstall_log.txt"
 $script:Failed = New-Object System.Collections.Generic.List[string]
 
 # Códigos do winget que significam "nada a fazer" (já instalado / sem atualização)
-$WingetOkCodes = @(0, -1978335189, -1978335135)
+# e -1978334967 (instalado, mas pede reinício)
+$WingetOkCodes = @(0, -1978335189, -1978335135, -1978334967)
 # Códigos do choco: 0 = ok; 1641 e 3010 = ok, mas pede reinício
 $ChocoOkCodes = @(0, 1641, 3010)
 
 function Log {
     param([string]$msg)
     $time = Get-Date -Format "HH:mm:ss"
-    "$time - $msg" | Tee-Object -FilePath $logFile -Append
+    Write-Host "$time - $msg"
+    Add-Content -Path $logFile -Value "$time - $msg" -Encoding UTF8
 }
 
 function Add-Failure {
@@ -48,9 +58,15 @@ function Add-Failure {
 }
 
 function Install-Winget {
-    param([Parameter(Mandatory)][string]$Id)
+    param(
+        [Parameter(Mandatory)][string]$Id,
+        [ValidateSet('user', 'machine')][string]$Scope
+    )
     Log "Instalando (winget): $Id"
-    winget install --id $Id -e --accept-source-agreements --accept-package-agreements
+    $wingetArgs = @('install', '--id', $Id, '-e', '--source', 'winget',
+        '--accept-source-agreements', '--accept-package-agreements')
+    if ($Scope) { $wingetArgs += @('--scope', $Scope) }
+    winget @wingetArgs
     if ($WingetOkCodes -notcontains $LASTEXITCODE) {
         Log "FALHOU (winget $Id): código $LASTEXITCODE"
         Add-Failure "winget:$Id"
@@ -137,9 +153,9 @@ function Ensure-Scoop {
     Log "Scoop não encontrado. Instalando..."
 
     try {
-        Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-        # O instalador do Scoop recusa rodar elevado sem -RunAsAdmin (e este script exige admin)
-        Invoke-Expression "& {$(Invoke-RestMethod -Uri 'https://get.scoop.sh' -UseBasicParsing)} -RunAsAdmin"
+        # Com -ExecutionPolicy Bypass na sessão, o cmdlet grava o valor mas acusa erro de precedência
+        try { Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop } catch { }
+        Invoke-Expression (Invoke-RestMethod -Uri 'https://get.scoop.sh' -UseBasicParsing)
 
         Refresh-Env
 
@@ -201,8 +217,14 @@ function Restore-PhotoViewer {
     $regFile = Join-Path $PSScriptRoot "Restore_Windows_Photo_Viewer_CURRENT_USER.reg"
 
     if (Test-Path $regFile) {
-        regedit.exe /s $regFile
-        Log "Windows Photo Viewer restaurado. Associe as extensões em 'Aplicativos padrão' se necessário."
+        # reg.exe não pede elevação (o regedit pede); o arquivo só mexe em HKCU
+        reg.exe import $regFile 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            Log "Windows Photo Viewer restaurado. Associe as extensões em 'Aplicativos padrão' se necessário."
+        } else {
+            Log "FALHOU ao importar o .reg do Photo Viewer: código $LASTEXITCODE"
+            Add-Failure "tweaks:photo-viewer"
+        }
     } else {
         Log "AVISO: arquivo .reg não encontrado em $regFile. Pulando restauração do Photo Viewer."
     }
@@ -219,9 +241,6 @@ function Set-SystemTweaks {
         Set-RegValue $theme "AppsUseLightTheme" 0   # tema escuro (apps)
         Set-RegValue $theme "SystemUsesLightTheme" 0 # tema escuro (sistema)
 
-        # Sem sugestões da web (Bing) na busca do menu Iniciar
-        Set-RegValue "HKCU:\Software\Policies\Microsoft\Windows\Explorer" "DisableSearchBoxSuggestions" 1
-
         Log "Ajustes aplicados. Faça logoff/login (ou reinicie o Explorer) para ver tudo."
     }
     catch {
@@ -230,6 +249,18 @@ function Set-SystemTweaks {
     }
 
     Restore-PhotoViewer
+}
+
+# HKCU\Software\Policies só aceita escrita de administradores
+function Disable-WebSearch {
+    try {
+        Set-RegValue "HKCU:\Software\Policies\Microsoft\Windows\Explorer" "DisableSearchBoxSuggestions" 1
+        Log "Sugestões da web (Bing) desativadas na busca do menu Iniciar."
+    }
+    catch {
+        Log "ERRO ao desativar sugestões da web: $($_.Exception.Message)"
+        Add-Failure "tweaks:busca"
+    }
 }
 
 function Install-WslArch {
@@ -248,177 +279,155 @@ function Install-WslArch {
     }
 }
 
-function Read-DefaultedValue {
-    param(
-        [Parameter(Mandatory)][string]$Prompt,
-        [string]$Default
-    )
-
-    if ([string]::IsNullOrWhiteSpace($Default)) {
-        return (Read-Host $Prompt).Trim()
+# A identidade vem do .gitconfig dos dotfiles; os parâmetros servem para sobrescrever
+function Configure-Git {
+    foreach ($option in @(@('user.name', $GitUserName), @('user.email', $GitUserEmail))) {
+        if (-not $option[1]) { continue }
+        git config --global $option[0] $option[1]
+        if ($LASTEXITCODE -ne 0) {
+            Log "ERRO ao configurar $($option[0])"
+            Add-Failure "git:config"
+        }
     }
-
-    $value = (Read-Host "$Prompt [$Default]").Trim()
-    if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
-    return $value
 }
 
-function Configure-Git {
-    Log "Configuração interativa do Git..."
-
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        Log "AVISO: git não encontrado no PATH. Pulando configuração do Git."
-        Add-Failure "git:nao-encontrado"
+# Copia um arquivo, ou o conteúdo de uma pasta, para o destino. Só mexe no que mudou,
+# guarda o arquivo anterior como .bak.<data> e não apaga o que existe só no destino.
+function Copy-Config {
+    param(
+        [Parameter(Mandatory)][string]$Source,
+        [Parameter(Mandatory)][string]$Target
+    )
+    if (-not (Test-Path -LiteralPath $Source)) {
+        Log "AVISO: não existe nos dotfiles: $Source"
+        Add-Failure "dotfiles:$(Split-Path $Source -Leaf)"
         return
     }
 
     try {
-        $currentName  = git config --global --get user.name 2>$null
-        $currentEmail = git config --global --get user.email 2>$null
-
-        $nameDefault  = if ($GitUserName) { $GitUserName } else { $currentName }
-        $emailDefault = if ($GitUserEmail) { $GitUserEmail } else { $currentEmail }
-
-        Write-Host "`n--- Identidade do Git ---" -ForegroundColor Cyan
-        $name = Read-DefaultedValue -Prompt "Nome para commits" -Default $nameDefault
-        $email = Read-DefaultedValue -Prompt "Email para commits" -Default $emailDefault
-
-        if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($email)) {
-            throw "Nome e email do Git não podem ficar vazios."
-        }
-
-        git config --global user.name "$name"
-        if ($LASTEXITCODE -ne 0) { throw "Não foi possível salvar user.name." }
-
-        git config --global user.email "$email"
-        if ($LASTEXITCODE -ne 0) { throw "Não foi possível salvar user.email." }
-
-        Write-Host "`n--- Ferramentas e comportamento do Git ---" -ForegroundColor Cyan
-        $configureExtras = Read-Host "Configurar delta como pager e zdiff3 para conflitos? [S/n]"
-        if ([string]::IsNullOrWhiteSpace($configureExtras) -or $configureExtras -match '^(s|sim|y|yes)$') {
-            $options = [ordered]@{
-                'core.pager' = 'delta'
-                'interactive.diffFilter' = 'delta --color-only'
-                'delta.navigate' = 'true'
-                'delta.dark' = 'true'
-                'merge.conflictStyle' = 'zdiff3'
+        $root = Get-Item -LiteralPath $Source -Force
+        $files = if ($root.PSIsContainer) { Get-ChildItem -LiteralPath $root.FullName -Recurse -File -Force } else { $root }
+        $changed = 0
+        foreach ($file in $files) {
+            $dest = if ($root.PSIsContainer) { Join-Path $Target $file.FullName.Substring($root.FullName.Length + 1) } else { $Target }
+            if (Test-Path -LiteralPath $dest) {
+                if ((Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) { continue }
+                Copy-Item -LiteralPath $dest -Destination "$dest.bak.$(Get-Date -Format 'yyyyMMddHHmmss')" -Force -ErrorAction Stop
             }
-            foreach ($option in $options.GetEnumerator()) {
-                git config --global $option.Key $option.Value
-                if ($LASTEXITCODE -ne 0) { throw "Falha ao configurar $($option.Key)." }
-            }
-            Log "Delta e merge.conflictStyle configurados."
+            New-Item -ItemType Directory -Path (Split-Path $dest) -Force -ErrorAction Stop | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $dest -Force -ErrorAction Stop
+            $changed++
         }
-
-        Log "Git configurado (usuario: $name, email: $email)"
+        Log "  OK: $Target ($changed arquivo(s) copiado(s))"
     }
     catch {
-        Log "ERRO ao configurar Git: $($_.Exception.Message)"
-        Add-Failure "git:config"
+        Log "ERRO ao copiar para ${Target}: $($_.Exception.Message)"
+        Add-Failure "dotfiles:$(Split-Path $Source -Leaf)"
     }
 }
 
 function Configure-Dotfiles {
-    Log "Configurando dotfiles ($DotfilesPath)..."
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Log "FALHOU: git não encontrado no PATH. Dotfiles não aplicados."
+        Add-Failure "dotfiles:git"
+        return
+    }
 
-    if (-not (Test-Path $DotfilesPath)) {
-        Write-Host "`n--- Dotfiles ---" -ForegroundColor Cyan
-        $cloneChoice = Read-Host "Dotfiles não encontrados em '$DotfilesPath'. Deseja clonar um repositório? [s/N]"
-        if ($cloneChoice -notmatch '^(s|sim|y|yes)$') {
-            Log "Clonagem de dotfiles ignorada pelo usuário."
-            return
+    if (Test-Path (Join-Path $DotfilesPath '.git')) {
+        Log "Atualizando dotfiles em $DotfilesPath..."
+        git -C $DotfilesPath pull --ff-only
+        if ($LASTEXITCODE -ne 0) {
+            Log "AVISO: git pull falhou; usando a versão local dos dotfiles."
+            Add-Failure "dotfiles:pull"
         }
-
-        $repoUrl = Read-DefaultedValue -Prompt "URL do repositório Git" -Default $DotfilesRepoUrl
-        if ([string]::IsNullOrWhiteSpace($repoUrl)) {
-            Log "AVISO: URL não informada. Pulando dotfiles."
-            return
-        }
-
-        $targetPath = Read-DefaultedValue -Prompt "Diretório de destino" -Default $DotfilesPath
-        try {
-            git clone $repoUrl $targetPath
-            if ($LASTEXITCODE -ne 0) {
-                Log "FALHOU ao clonar dotfiles: código $LASTEXITCODE"
-                Add-Failure "dotfiles:clone"
-                return
-            }
-            $DotfilesPath = $targetPath
-            Log "Dotfiles clonados em $DotfilesPath"
-        }
-        catch {
-            Log "ERRO ao clonar dotfiles: $($_.Exception.Message)"
+    } else {
+        Log "Clonando $DotfilesRepoUrl em $DotfilesPath..."
+        git clone $DotfilesRepoUrl $DotfilesPath
+        if ($LASTEXITCODE -ne 0) {
+            Log "FALHOU ao clonar dotfiles: código $LASTEXITCODE"
             Add-Failure "dotfiles:clone"
             return
         }
     }
 
-    # --- PowerShell 7 profile ---
-    $psProfileTarget = Join-Path $env:USERPROFILE 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1'
-    $psProfileSource = Get-ChildItem -Path $DotfilesPath -Filter 'Microsoft.PowerShell_profile.ps1' -Recurse | Select-Object -First 1
+    Log "Copiando configurações para os caminhos do Windows..."
 
-    if ($psProfileSource) {
-        try {
-            $dir = Split-Path $psProfileTarget
-            if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-            # Faz backup se já existir
-            if (Test-Path $psProfileTarget) {
-                Rename-Item -Path $psProfileTarget -NewName "$psProfileTarget.bak.$(Get-Date -Format 'yyyyMMddHHmmss')" -Force | Out-Null
-            }
-            Copy-Item -Path $psProfileSource.FullName -Destination $psProfileTarget -Force
-            Log "Profile do PowerShell 7 aplicado: $psProfileTarget"
-        }
-        catch {
-            Log "ERRO ao aplicar profile do PowerShell: $($_.Exception.Message)"
-            Add-Failure "dotfiles:ps-profile"
-        }
-    } else {
-        Log "AVISO: Microsoft.PowerShell_profile.ps1 não encontrado nos dotfiles. Pulando PowerShell profile."
-        Add-Failure "dotfiles:ps-profile-nao-encontrado"
+    # O perfil do PowerShell 7 fica em Documentos, que pode estar redirecionado (ex.: OneDrive)
+    $psProfile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1'
+    $packages = Join-Path $env:LOCALAPPDATA 'Packages'
+
+    $map = @(
+        @('power-shell7\Microsoft.PowerShell_profile.ps1', $psProfile),
+        @('git\.gitconfig', "$env:USERPROFILE\.gitconfig"),
+        @('starship\.config\starship.toml', "$env:USERPROFILE\.config\starship.toml"),
+        @('lazygit\.config\lazygit', "$env:LOCALAPPDATA\lazygit"),
+        @('opencode\.config\opencode', "$env:USERPROFILE\.config\opencode"),
+        @('agents\.agents', "$env:USERPROFILE\.agents"),
+        @('windows\AppData\Local\nvim', "$env:LOCALAPPDATA\nvim"),
+        @('windows\AppData\Roaming\Zed', "$env:APPDATA\Zed"),
+        @('windows-terminal.json', "$packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json")
+    )
+    # O Terminal estável vem com o Windows 11: usa a mesma config se existir
+    $stableTerminal = "$packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe"
+    if (Test-Path $stableTerminal) {
+        $map += , @('windows-terminal.json', "$stableTerminal\LocalState\settings.json")
     }
 
-    # --- Windows Terminal settings ---
-    $wtLocalState = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
-    $wtSettingsTarget = Join-Path $wtLocalState 'settings.json'
-    $wtSettingsSource = Get-ChildItem -Path $DotfilesPath -Filter 'settings.json' -Recurse -File |
-        Where-Object { $_.FullName -match 'terminal' } | Select-Object -First 1
+    foreach ($entry in $map) {
+        Copy-Config -Source (Join-Path $DotfilesPath $entry[0]) -Target $entry[1]
+    }
+}
 
-    if ($wtSettingsSource) {
-        try {
-            if (-not (Test-Path $wtLocalState)) { New-Item -ItemType Directory -Path $wtLocalState -Force | Out-Null }
-            if (Test-Path $wtSettingsTarget) {
-                Rename-Item -Path $wtSettingsTarget -NewName "$wtSettingsTarget.bak.$(Get-Date -Format 'yyyyMMddHHmmss')" -Force | Out-Null
-            }
-            Copy-Item -Path $wtSettingsSource.FullName -Destination $wtSettingsTarget -Force
-            Log "Configuração do Windows Terminal aplicada: $wtSettingsTarget"
+function Install-ScoopApps {
+    if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) { return } # falha já registrada em Ensure-Scoop
+
+    scoop bucket add versions
+    scoop bucket add akitaonrails https://github.com/akitaonrails/scoop-bucket
+
+    $scoopRoot = if ($env:SCOOP) { $env:SCOOP } else { "$env:USERPROFILE\scoop" }
+    foreach ($app in @('scoop-search', 'versions/odin-nightly', 'akitaonrails/ai-memory')) {
+        Log "Instalando (scoop): $app"
+        scoop install $app
+        # O código de saída do scoop não é confiável; confere se o app existe
+        if (-not (Test-Path "$scoopRoot\apps\$(Split-Path $app -Leaf)\current")) {
+            Log "FALHOU (scoop $app)"
+            Add-Failure "scoop:$app"
         }
-        catch {
-            Log "ERRO ao aplicar configuração do Windows Terminal: $($_.Exception.Message)"
-            Add-Failure "dotfiles:wt-settings"
-        }
-    } else {
-        Log "AVISO: settings.json do Windows Terminal não encontrado nos dotfiles (precisa estar numa pasta com 'terminal' no caminho, para não confundir com o settings.json do Zed/VS Code). Pulando."
-        Add-Failure "dotfiles:wt-settings-nao-encontrado"
+    }
+}
+
+# Só a família "JetBrainsMono Nerd Font" (o pacote do Chocolatey instala 96 variações)
+function Install-JetBrainsNerdFont {
+    $fontsDir = Join-Path $env:WINDIR 'Fonts'
+    if (Test-Path "$fontsDir\JetBrainsMonoNerdFont-Regular.ttf") {
+        Log "JetBrainsMono Nerd Font já instalada"
+        return
     }
 
-    # --- Outros arquivos comuns (profiles.json, etc.) ---
-    foreach ($file in @('profiles.json', 'defaults.json')) {
-        $src = Get-ChildItem -Path $DotfilesPath -Filter $file -Recurse -File |
-            Where-Object { $_.FullName -match 'terminal' } | Select-Object -First 1
-        if ($src) {
-            $dst = Join-Path $wtLocalState $file
-            try {
-                if (Test-Path $dst) {
-                    Rename-Item -Path $dst -NewName "$dst.bak.$(Get-Date -Format 'yyyyMMddHHmmss')" -Force | Out-Null
-                }
-                Copy-Item -Path $src.FullName -Destination $dst -Force
-                Log "Arquivo do Windows Terminal aplicado: $file"
-            }
-            catch {
-                Log "ERRO ao aplicar ${file}: $($_.Exception.Message)"
-                Add-Failure "dotfiles:$file"
-            }
+    Log "Instalando JetBrainsMono Nerd Font..."
+    $tmp = Join-Path $env:TEMP "jetbrains-nf-$PID"
+    try {
+        $ProgressPreference = 'SilentlyContinue' # sem isso o download no 5.1 fica muito lento
+        New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+        Invoke-WebRequest -Uri 'https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.zip' `
+            -OutFile "$tmp\font.zip" -UseBasicParsing -ErrorAction Stop
+        Expand-Archive -Path "$tmp\font.zip" -DestinationPath "$tmp\ttf" -Force -ErrorAction Stop
+
+        $fonts = @(Get-ChildItem "$tmp\ttf" -Filter 'JetBrainsMonoNerdFont-*.ttf' -Recurse)
+        if ($fonts.Count -eq 0) { throw "nenhuma fonte encontrada no zip" }
+        foreach ($font in $fonts) {
+            Copy-Item $font.FullName -Destination $fontsDir -Force -ErrorAction Stop
+            Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' `
+                -Name "$($font.BaseName) (TrueType)" -Value $font.Name -ErrorAction Stop
         }
+        Log "JetBrainsMono Nerd Font: $($fonts.Count) arquivos (disponível após novo login)"
+    }
+    catch {
+        Log "ERRO ao instalar JetBrainsMono Nerd Font: $($_.Exception.Message)"
+        Add-Failure "fonte:jetbrains-nerd"
+    }
+    finally {
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -432,171 +441,200 @@ function Install-PowerShellModule {
 
     Log "Instalando módulos do PowerShell 7..."
 
-    try {
-        Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction Stop | Out-Null
-    }
-    catch {
-        Log "AVISO: não foi possível confiar na PSGallery. Pulando instalação de módulos."
-        Add-Failure "psmodule:gallery"
+    # Este script roda no Windows PowerShell 5.1, que instalaria os módulos na pasta dele, não na do 7
+    if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
+        Log "FALHOU: pwsh (PowerShell 7) não encontrado. Pulando módulos."
+        Add-Failure "psmodule:pwsh"
         return
     }
 
     foreach ($mod in $Modules) {
-        try {
-            Log "  Instalando módulo: $mod"
-            Install-Module -Name $mod -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop | Out-Null
+        Log "  Instalando módulo: $mod"
+        $name = $mod -replace "'", "''"
+        pwsh -NoProfile -Command "Install-PSResource -Name '$name' -Scope CurrentUser -TrustRepository -ErrorAction Stop"
+        if ($LASTEXITCODE -eq 0) {
             Log "  OK: $mod"
-        }
-        catch {
-            Log "  FALHOU ao instalar ${mod}: $($_.Exception.Message)"
+        } else {
+            Log "  FALHOU ao instalar ${mod}: código $LASTEXITCODE"
             Add-Failure "psmodule:$mod"
         }
     }
 }
 
-function Configure-Neovim {
-    Log "Configurando o Neovim (astro-nvim)..."
+# ================================
+# FASE 1: ADMIN (instaladores de máquina)
+# ================================
+function Invoke-AdminPhase {
+    # DEV
+    Install-Winget "Git.Git" -Scope machine
+    Install-Winget "Microsoft.VisualStudio.Community"
+    Install-Winget "Docker.DockerDesktop"
+    Install-Winget "Neovim.Neovim"
+    Install-Winget "OpenJS.NodeJS.LTS"
+    Install-Winget "GoLang.Go"
+    Install-Winget "Python.Launcher"
+    Install-Winget "GitHub.Copilot"
+    Install-Winget "Microsoft.PowerToys" -Scope machine
 
-    if (-not (Test-Path $NeovimConfigPath)) {
-        Log "AVISO: caminho do astro-nvim não encontrado em $NeovimConfigPath. Pulando configuração do Neovim."
-        Add-Failure "neovim:nao-encontrado"
+    # UTIL
+    Install-Winget "SumatraPDF.SumatraPDF" -Scope machine
+    Install-Winget "dotPDN.PaintDotNet"
+    Install-Winget "qBittorrent.qBittorrent"
+    Install-Winget "7zip.7zip"
+    Install-Winget "VideoLAN.VLC"
+    Install-Winget "Notepad++.Notepad++"
+    Install-Winget "RevoUninstaller.RevoUninstaller"
+
+    # APPS
+    Install-Winget "Valve.Steam"
+    Install-Winget "Guru3D.Afterburner"
+    Install-Winget "Guru3D.RTSS"
+
+    # VISUAL C++ REDISTRIBUTABLES (2005 até 2015-2022)
+    Install-Winget "Microsoft.VCRedist.2005.x86"
+    Install-Winget "Microsoft.VCRedist.2005.x64"
+    Install-Winget "Microsoft.VCRedist.2008.x86"
+    Install-Winget "Microsoft.VCRedist.2008.x64"
+    Install-Winget "Microsoft.VCRedist.2010.x86"
+    Install-Winget "Microsoft.VCRedist.2010.x64"
+    Install-Winget "Microsoft.VCRedist.2012.x86"
+    Install-Winget "Microsoft.VCRedist.2012.x64"
+    Install-Winget "Microsoft.VCRedist.2013.x86"
+    Install-Winget "Microsoft.VCRedist.2013.x64"
+    Install-Winget "Microsoft.VCRedist.2015+.x86"
+    Install-Winget "Microsoft.VCRedist.2015+.x64"
+
+    # FONTES
+    Ensure-Choco
+    Install-Choco "nerd-fonts-CascadiaCode"
+    Install-JetBrainsNerdFont
+
+    if (-not $SkipTweaks) { Disable-WebSearch }
+    if ($InstallWsl) { Install-WslArch }
+
+    if (-not $SkipUpgrade) {
+        Log "Atualizando pacotes de máquina..."
+        winget upgrade --all --scope machine --accept-source-agreements --accept-package-agreements
+    }
+}
+
+# ================================
+# FASE 2: USUÁRIO (sem elevação)
+# ================================
+function Invoke-UserPhase {
+    # DEV
+    Install-Winget "Yaak.app"
+    Install-Winget "Rustlang.Rustup"
+    Install-Winget "Python.Python.3.14" -Scope user
+    Install-Winget "Gyan.FFmpeg"
+    Install-Winget "DenoLand.Deno"
+    Install-Winget "zig.zig"
+    Install-Winget "Google.PlatformTools"
+    Install-Winget "Microsoft.VisualStudioCode" -Scope user
+    Install-Winget "ZedIndustries.Zed"
+
+    # IA
+    Install-Winget "Anthropic.Claude"
+    Install-Winget "Anomaly.OpenCode"
+    Install-Winget "EarendilWorks.pi"
+    Install-Winget "rtk-ai.rtk"
+
+    # TERMINAL / SHELL
+    Install-Winget "Microsoft.WindowsTerminal.Preview"
+    Install-Winget "Microsoft.PowerShell"
+    Install-Winget "Starship.Starship" -Scope user
+    Install-Winget "junegunn.fzf" -Scope user
+    Install-Winget "ajeetdsouza.zoxide"
+    Install-Winget "sharkdp.bat"
+    Install-Winget "dandavison.delta"
+    Install-Winget "BurntSushi.ripgrep.MSVC"
+    Install-Winget "sharkdp.fd"
+    Install-Winget "eza-community.eza"
+    Install-Winget "JesseDuffield.lazygit"
+    Install-Winget "JesseDuffield.Lazydocker"
+    Install-Winget "Hanselman.WingetTUI"
+
+    # UTIL / APPS (o Spotify recusa instalação como admin)
+    Install-Winget "flux.flux"
+    Install-Winget "cjpais.Handy" -Scope user
+    Install-Winget "yt-dlp.yt-dlp"
+    Install-Winget "Spotify.Spotify"
+    Install-Winget "crmne.Spotifast"
+    Install-Winget "ppy.osu"
+    Install-Winget "ImputNet.Helium" -Scope user
+    Install-Winget "Microsoft.VCLibs.14"
+    Install-Winget "Microsoft.VCLibs.Desktop.14"
+
+    # CONFIGURAÇÃO
+    Refresh-Env
+    Ensure-Scoop
+    Install-ScoopApps
+    Configure-Dotfiles
+    Configure-Git
+    Install-PowerShellModule -Modules $PowerShellModules
+
+    if (-not $SkipTweaks) { Set-SystemTweaks }
+
+    if (-not $SkipUpgrade) {
+        Log "Atualizando pacotes do usuário..."
+        winget upgrade --all --scope user --accept-source-agreements --accept-package-agreements
+    }
+}
+
+# Abre a fase admin numa janela elevada, espera terminar e recolhe as falhas dela
+function Start-AdminPhase {
+    $resultFile = Join-Path $env:TEMP "post-install-falhas-$PID.txt"
+    $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -AdminPhase -FailureFile `"$resultFile`""
+    if ($InstallWsl) { $argLine += ' -InstallWsl' }
+    if ($SkipTweaks) { $argLine += ' -SkipTweaks' }
+    if ($SkipUpgrade) { $argLine += ' -SkipUpgrade' }
+
+    Log "Abrindo a fase de administrador em outra janela (aceite o UAC)..."
+    try {
+        $proc = Start-Process powershell.exe -Verb RunAs -ArgumentList $argLine -PassThru -ErrorAction Stop
+        # Não usar -Wait: ele também espera apps que os instaladores deixam abertos
+        $proc.WaitForExit()
+    }
+    catch {
+        Log "FALHOU: fase de administrador não iniciou ($($_.Exception.Message))"
+        Add-Failure "admin:nao-iniciou"
         return
     }
 
-    $nvimTarget = Join-Path $env:LOCALAPPDATA 'nvim'
-
-    try {
-        if (Test-Path $nvimTarget) {
-            $backup = "$nvimTarget.bak.$(Get-Date -Format 'yyyyMMddHHmmss')"
-            Move-Item -Path $nvimTarget -Destination $backup -Force
-            Log "  Backup do nvim existente: $backup"
-        }
-
-        Copy-Item -Path $NeovimConfigPath -Destination $nvimTarget -Recurse -Force
-        Log "Configuração do Neovim aplicada: $nvimTarget"
+    if (Test-Path $resultFile) {
+        Get-Content $resultFile -Encoding UTF8 | Where-Object { $_ } | ForEach-Object { Add-Failure $_ }
+        Remove-Item $resultFile -Force
+    } else {
+        Log "FALHOU: a janela de administrador fechou antes de terminar."
+        Add-Failure "admin:interrompida"
     }
-    catch {
-        Log "ERRO ao configurar Neovim: $($_.Exception.Message)"
-        Add-Failure "neovim:config"
-    }
+    Refresh-Env
 }
 
 # ================================
 # INÍCIO
 # ================================
-if (-not (Test-Admin)) {
-    Write-Host "Rode este script como Administrador (winget/choco precisam de elevação)." -ForegroundColor Red
+if ($AdminPhase) {
+    if (-not (Test-Admin)) {
+        Write-Host "-AdminPhase é de uso interno e precisa de elevação." -ForegroundColor Red
+        exit 1
+    }
+    Log "=== FASE ADMIN ==="
+    Invoke-AdminPhase
+    Set-Content -Path $FailureFile -Value $script:Failed -Encoding UTF8
+    exit 0
+}
+
+if (Test-Admin) {
+    Write-Host "Rode num PowerShell normal, SEM admin. O script pede elevação sozinho quando precisa (apps como o Spotify recusam instalar elevados)." -ForegroundColor Red
     exit 1
 }
 
 Log "=== INICIANDO SETUP ==="
 Ensure-Winget
-Ensure-Choco
-
-# ================================
-# DEV
-# ================================
-Install-Winget "Git.Git"
-Install-Winget "Microsoft.VisualStudio.Community"
-Install-Winget "Docker.DockerDesktop"
-Install-Winget "Yaak.app"
-Install-Winget "Neovim.Neovim"
-Install-Winget "OpenJS.NodeJS.LTS"
-Install-Winget "GoLang.Go"
-Install-Winget "Rustlang.Rustup"
-Install-Winget "Python.Python.3.14"
-Install-Winget "Python.Launcher"
-Install-Winget "Gyan.FFmpeg"
-Install-Winget "Microsoft.PowerToys"
-
-# ================================
-# TERMINAL / SHELL
-# ================================
-Install-Winget "Microsoft.WindowsTerminal"
-Install-Winget "Microsoft.PowerShell"
-Install-Winget "Starship.Starship"
-Install-Winget "junegunn.fzf"
-Install-Winget "ajeetdsouza.zoxide"
-Install-Winget "sharkdp.bat"
-Install-Winget "dandavison.delta"
-Install-Winget "BurntSushi.ripgrep.MSVC"
-Install-Winget "sharkdp.fd"
-Install-Winget "eza-community.eza"
-Install-Winget "JesseDuffield.lazygit"
-Install-Winget "JesseDuffield.Lazydocker"
-
-# ================================
-# UTIL
-# ================================
-Install-Winget "SumatraPDF.SumatraPDF"
-Install-Winget "dotPDN.PaintDotNet"
-Install-Winget "qBittorrent.qBittorrent"
-Install-Winget "7zip.7zip"
-Install-Winget "VideoLAN.VLC"
-Install-Winget "Notepad++.Notepad++"
-Install-Winget "RevoUninstaller.RevoUninstaller"
-Install-Winget "flux.flux"
-Install-Winget "cjpais.Handy"
-Install-Winget "yt-dlp.yt-dlp"
-
-# ================================
-# APPS
-# ================================
-Install-Winget "Spotify.Spotify"
-Install-Winget "Valve.Steam"
-Install-Winget "Guru3D.Afterburner"
-Install-Winget "Guru3D.RTSS"
-Install-Winget "ImputNet.Helium"
-
-# ================================
-# VISUAL C++ REDISTRIBUTABLES (2005 até 2015-2022)
-# ================================
-Install-Winget "Microsoft.VCRedist.2005.x86"
-Install-Winget "Microsoft.VCRedist.2005.x64"
-Install-Winget "Microsoft.VCRedist.2008.x86"
-Install-Winget "Microsoft.VCRedist.2008.x64"
-Install-Winget "Microsoft.VCRedist.2010.x86"
-Install-Winget "Microsoft.VCRedist.2010.x64"
-Install-Winget "Microsoft.VCRedist.2012.x86"
-Install-Winget "Microsoft.VCRedist.2012.x64"
-Install-Winget "Microsoft.VCRedist.2013.x86"
-Install-Winget "Microsoft.VCRedist.2013.x64"
-Install-Winget "Microsoft.VCRedist.2015+.x86"
-Install-Winget "Microsoft.VCRedist.2015+.x64"
-Install-Winget "Microsoft.VCLibs.14"
-Install-Winget "Microsoft.VCLibs.Desktop.14"
-
-# ================================
-# CHOCOLATEY (EXTRAS)
-# ================================
-Install-Choco "nerd-fonts-CascadiaCode"
-Install-Choco "nerd-fonts-JetBrainsMono"
-
-# ================================
-# CONFIGURAÇÃO
-# ================================
-Refresh-Env
-Ensure-Scoop
-Configure-Git
-Configure-Dotfiles
-Install-PowerShellModule -Modules $PowerShellModules
-Configure-Neovim
-
-if (-not $SkipTweaks) {
-    Set-SystemTweaks
-}
-
-if ($InstallWsl) {
-    Install-WslArch
-}
-
-# ================================
-# FINAL
-# ================================
-if (-not $SkipUpgrade) {
-    Log "Atualizando tudo..."
-    winget upgrade --all --accept-source-agreements --accept-package-agreements
-}
+Start-AdminPhase
+Log "=== FASE USUÁRIO ==="
+Invoke-UserPhase
 
 if ($script:Failed.Count -gt 0) {
     Log "=== FINALIZADO COM FALHAS ($($script:Failed.Count)) ==="

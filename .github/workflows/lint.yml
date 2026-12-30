@@ -33,7 +33,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate PowerShell syntax and Git configuration
+      - name: Validate PowerShell syntax, config copy and phases
         shell: pwsh
         run: ./tests/check-windows.ps1
 

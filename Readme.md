@@ -100,14 +100,14 @@ O script para Windows instala automaticamente os gerenciadores **Winget** e **Ch
 
 ### ⚠️ Requisitos
 
-1. Abra o **PowerShell** como **Administrador** (botão direito no Menu Iniciar ou Terminal -> _Executar como Administrador_).
+1. Abra o **PowerShell normal, sem administrador**. O script pede elevação uma vez (UAC) e instala numa segunda janela o que precisa de admin; o resto segue sem elevação, porque apps como o Spotify recusam instalar como admin.
 2. O Windows bloqueia por padrão scripts locais devido à `ExecutionPolicy`. Para rodar **sem bloqueios e sem frescura**, use a flag `-ExecutionPolicy Bypass`.
 
 ---
 
 ### ⚡ Como Executar no Windows (Sem Frescura)
 
-Parâmetros opcionais: `-InstallWsl` (habilita o WSL2 e instala o Arch — depois rode `./install.sh --profile wsl` dentro dele), `-SkipTweaks` (não altera extensões/tema/busca/Photo Viewer), `-SkipUpgrade` (não roda `winget upgrade --all`), `-GitUserName` e `-GitUserEmail` (configuração do Git), `-DotfilesPath` e `-DotfilesRepoUrl` (caminho/URL dos dotfiles), `-PowerShellModules` (módulos do PowerShell 7, ex: `@('PSReadLine','PSFzf')`) e `-NeovimConfigPath` (caminho da config do astro-nvim). Ao final o script lista os itens que falharam.
+Parâmetros opcionais: `-InstallWsl` (habilita o WSL2 e instala o Arch — depois rode `./install.sh --profile wsl` dentro dele), `-SkipTweaks` (não altera extensões/tema/busca/Photo Viewer), `-SkipUpgrade` (não roda `winget upgrade --all`), `-GitUserName` e `-GitUserEmail` (sobrescrevem a identidade do `.gitconfig` dos dotfiles), `-DotfilesPath` e `-DotfilesRepoUrl` (caminho/URL dos dotfiles), `-PowerShellModules` (módulos do PowerShell 7, ex: `@('PSReadLine','PSFzf')`). Ao final o script lista os itens que falharam.
 
 #### Opção A — Executar direto em uma única linha (Recomendado):
 
@@ -132,16 +132,15 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 
 ### 📦 O que o script do Windows instala?
 
-- **Gerenciadores de Pacotes:** `Winget`, `Chocolatey` e `Scoop`.
-- **Desenvolvimento:** Git, Visual Studio Community, Docker Desktop, Neovim, Python 3.14, Python Launcher, FFmpeg, Yaak, Go, Rust, Node.js LTS, PowerToys.
-- **Terminal & Shell:** Windows Terminal, PowerShell 7, Starship, fzf, zoxide, bat, delta, ripgrep (rg), fd, eza, lazygit, lazydocker, Cascadia Code Nerd Font, JetBrains Mono Nerd Font.
-- **Módulos do PowerShell 7:** `PSReadLine` e `PSFzf` (instalados da PowerShell Gallery).
-- **Aplicações & Utilitários:** Spotify, Steam, MSI Afterburner + RTSS, Helium, SumatraPDF, 7-Zip, VLC, Notepad++, Paint.NET, qBittorrent, Revo Uninstaller, f.lux, Handy, yt-dlp.
+- **Gerenciadores de Pacotes:** `Winget` (e winget-tui), `Chocolatey` e `Scoop` (com `ai-memory`, `odin-nightly` e `scoop-search`).
+- **Desenvolvimento:** Git, Visual Studio Community, VS Code, Zed, Docker Desktop, Neovim, Python 3.14, Python Launcher, FFmpeg, Yaak, Go, Rust, Zig, Deno, Node.js LTS, Android Platform Tools, PowerToys.
+- **IA:** Claude, OpenCode, Pi, GitHub Copilot CLI, RTK.
+- **Terminal & Shell:** Windows Terminal Preview, PowerShell 7, Starship, fzf, zoxide, bat, delta, ripgrep (rg), fd, eza, lazygit, lazydocker, CaskaydiaCove Nerd Font, JetBrainsMono Nerd Font (só a família `NF`).
+- **Módulos do PowerShell 7:** `PSReadLine`, `PSFzf` e `CompletionPredictor` (instalados da PowerShell Gallery).
+- **Aplicações & Utilitários:** Spotify, Spotifast, Steam, osu!, MSI Afterburner + RTSS, Helium, SumatraPDF, 7-Zip, VLC, Notepad++, Paint.NET, qBittorrent, Revo Uninstaller, f.lux, Handy, yt-dlp.
 - **Runtimes & Sistema:** Pacotes redistribuíveis Microsoft Visual C++ (2005, 2008, 2010, 2012, 2013 e 2015-2022, x86/x64).
 - **Configurações aplicadas:**
-  - **Git:** pede nome e e-mail. Enter aceita os valores de `-GitUserName` e `-GitUserEmail` ou, na ausência deles, a identidade global atual. A configuração do `delta` e do `zdiff3` é opcional.
-  - **Dotfiles:** procura o repositório em `-DotfilesPath` (padrão: `~/Desktop/dotfiles`). Se a pasta não existir, pergunta se deseja clonar e solicita a URL e o destino. `-DotfilesRepoUrl` sugere a URL, mas não dispensa a confirmação. Copia `Microsoft.PowerShell_profile.ps1` e procura o `settings.json` do Windows Terminal em caminhos que contenham `terminal`.
-  - **Neovim:** copia a pasta do astro-nvim para `%LOCALAPPDATA%\nvim`.
+  - **Dotfiles:** clona (ou atualiza) o repositório em `-DotfilesPath` (padrão: `dotfiles` na Área de Trabalho), sem perguntar nada, e copia para os caminhos do Windows: perfil do PowerShell 7, `.gitconfig`, Starship, lazygit, OpenCode, `.agents`, Neovim, Zed e Windows Terminal. Arquivos iguais são ignorados e os diferentes ganham backup `*.bak.<data>`.
   - **Sistema:** extensões e arquivos ocultos visíveis, tema escuro, busca sem sugestões do Bing e restauração do clássico **Windows Photo Viewer**.
 
 ---
@@ -154,7 +153,7 @@ post-install-setup/
 ├── .github/workflows/lint.yml     # CI: ShellCheck, shfmt, perfis (Arch) e testes PowerShell
 ├── .gitignore                     # Logs, backups e arquivos de agentes
 ├── tests/
-│   ├── check-windows.ps1          # Valida sintaxe e configuração do Git sem executar o instalador
+│   ├── check-windows.ps1          # Valida sintaxe, cópia de configs e fases sem executar o instalador
 │   └── check-packages.sh          # Valida perfis e existência dos pacotes (rodado num container Arch)
 ├── .shellcheckrc                  # Exceções para arquivos carregados via source
 ├── .editorconfig                  # Padronização de indentação/fim de linha
