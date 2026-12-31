@@ -74,7 +74,7 @@ Ao rodar `./install.sh`, o script:
 
    - Se deseja habilitar o **Chaotic AUR** (binários pré-compilados do AUR).
    - Se deseja instalar o setup de **Jogos** (Steam nativo via Pacman + Multilib, Vulkan Radeon, Lutris, GameMode, LACT, GOverlay).
-   - Se deseja configurar o seu **perfil do Git** (Nome, E-mail e Delta pager).
+   - Se deseja configurar o seu **perfil do Git** (Nome e E-mail, gravados em `~/.gitconfig.local`, e Delta pager).
    - (Nos perfis com greeter) se deseja habilitar o **login automático**.
 
 5. Mostra uma caixa de confirmação estilizada antes de iniciar o processo.
@@ -107,7 +107,7 @@ O script para Windows instala automaticamente os gerenciadores **Winget** e **Ch
 
 ### ⚡ Como Executar no Windows (Sem Frescura)
 
-Parâmetros opcionais: `-InstallWsl` (habilita o WSL2 e instala o Arch — depois rode `./install.sh --profile wsl` dentro dele), `-SkipTweaks` (não altera extensões/tema/busca/Photo Viewer), `-SkipUpgrade` (não roda `winget upgrade --all`), `-GitUserName` e `-GitUserEmail` (sobrescrevem a identidade do `.gitconfig` dos dotfiles), `-DotfilesPath` e `-DotfilesRepoUrl` (caminho/URL dos dotfiles), `-PowerShellModules` (módulos do PowerShell 7, ex: `@('PSReadLine','PSFzf')`). Ao final o script lista os itens que falharam.
+Parâmetros opcionais: `-InstallWsl` (habilita o WSL2 e instala o Arch — depois rode `./install.sh --profile wsl` dentro dele), `-SkipTweaks` (não altera extensões/tema/busca/Photo Viewer), `-SkipUpgrade` (não roda `winget upgrade --all`), `-GitUserName` e `-GitUserEmail` (gravados em `~/.gitconfig.local`; sem eles, o script mantém a identidade que já existir), `-DotfilesPath` e `-DotfilesRepoUrl` (caminho/URL dos dotfiles), `-PowerShellModules` (módulos do PowerShell 7, ex: `@('PSReadLine','PSFzf')`). Ao final o script lista os itens que falharam.
 
 #### Opção A — Executar direto em uma única linha (Recomendado):
 

@@ -231,10 +231,12 @@ setup_tpm() {
 setup_git() {
   log_step "Configurando perfil do Git..."
 
+  # Nome e email ficam fora do ~/.gitconfig, que pode ser um arquivo dos dotfiles
+  local identity_file="$HOME/.gitconfig.local"
   local current_user
   local current_email
-  current_user="$(git config --global user.name || true)"
-  current_email="$(git config --global user.email || true)"
+  current_user="$(git config --global --includes user.name || true)"
+  current_email="$(git config --global --includes user.email || true)"
 
   local git_name=""
   local git_email=""
@@ -253,10 +255,16 @@ setup_git() {
   fi
 
   if [[ -n "$git_name" ]]; then
-    git config --global user.name "$git_name"
+    git config --file "$identity_file" user.name "$git_name"
   fi
   if [[ -n "$git_email" ]]; then
-    git config --global user.email "$git_email"
+    git config --file "$identity_file" user.email "$git_email"
+  fi
+  # O .gitconfig dos dotfiles já inclui o arquivo; sem ele, adiciona o include
+  # shellcheck disable=SC2088 # o próprio Git expande o ~
+  local include_path='~/.gitconfig.local'
+  if ! git config --global --get-all include.path | grep -Fqx "$include_path"; then
+    git config --global --add include.path "$include_path"
   fi
 
   # Configurações globais recomendadas

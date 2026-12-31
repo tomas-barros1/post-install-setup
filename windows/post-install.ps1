@@ -279,14 +279,24 @@ function Install-WslArch {
     }
 }
 
-# A identidade vem do .gitconfig dos dotfiles; os parâmetros servem para sobrescrever
+# Nome e email ficam em ~/.gitconfig.local (incluído pelo .gitconfig dos dotfiles).
+# Roda antes de copiar os dotfiles, para preservar a identidade que já existe.
 function Configure-Git {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return } # falha registrada em Configure-Dotfiles
+
+    $identityFile = "$env:USERPROFILE\.gitconfig.local"
     foreach ($option in @(@('user.name', $GitUserName), @('user.email', $GitUserEmail))) {
-        if (-not $option[1]) { continue }
-        git config --global $option[0] $option[1]
-        if ($LASTEXITCODE -ne 0) {
-            Log "ERRO ao configurar $($option[0])"
-            Add-Failure "git:config"
+        $key, $value = $option
+        $saved = git config --file $identityFile --get $key
+        if (-not $value -and -not $saved) { $value = git config --global --get $key }
+        if ($value) {
+            git config --file $identityFile $key $value
+            if ($LASTEXITCODE -ne 0) {
+                Log "ERRO ao configurar $key"
+                Add-Failure "git:config"
+            }
+        } elseif (-not $saved) {
+            Log "AVISO: $key do Git não definido. Rode: git config --file `"$identityFile`" $key `"...`""
         }
     }
 }
@@ -363,8 +373,8 @@ function Configure-Dotfiles {
         @('lazygit\.config\lazygit', "$env:LOCALAPPDATA\lazygit"),
         @('opencode\.config\opencode', "$env:USERPROFILE\.config\opencode"),
         @('agents\.agents', "$env:USERPROFILE\.agents"),
-        @('windows\AppData\Local\nvim', "$env:LOCALAPPDATA\nvim"),
-        @('windows\AppData\Roaming\Zed', "$env:APPDATA\Zed"),
+        @('astro-nvim\.config\nvim', "$env:LOCALAPPDATA\nvim"),
+        @('zed\.config\zed', "$env:APPDATA\Zed"),
         @('windows-terminal.json', "$packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json")
     )
     # O Terminal estável vem com o Windows 11: usa a mesma config se existir
@@ -569,8 +579,8 @@ function Invoke-UserPhase {
     Refresh-Env
     Ensure-Scoop
     Install-ScoopApps
-    Configure-Dotfiles
     Configure-Git
+    Configure-Dotfiles
     Install-PowerShellModule -Modules $PowerShellModules
 
     if (-not $SkipTweaks) { Set-SystemTweaks }
