@@ -10,7 +10,7 @@ PROFILE_DESCRIPTION="Ambiente Arch WSL focado em desenvolvimento CLI (sem interf
 source "$REPO_ROOT/profiles/base.env"
 
 PACMAN_PACKAGES=("${BASE_PACMAN_PACKAGES[@]}")
-AUR_PACKAGES=()
+AUR_PACKAGES=("${BASE_AUR_PACKAGES[@]}")
 
 DOTFILES_DIRS=("${BASE_DOTFILES_DIRS[@]}")
 
